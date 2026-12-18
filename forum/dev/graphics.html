@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><title>Forum graphics preview</title>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.webgpu.js","three/webgpu":"../vendor/three/build/three.webgpu.js","three/tsl":"../vendor/three/build/three.tsl.js","three/addons/":"../vendor/three/addons/"}}</script>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{width:100%;height:100%;display:block}#s{position:fixed;left:8px;top:8px;color:#fff;font:12px system-ui;text-shadow:0 1px 2px #000}</style>
+</head><body><canvas id="c"></canvas><div id="s">laden…</div>
+<script type="module">
+// Voorbeeldpagina voor de graphics: vrije camera. ?cam=x,y,z&look=x,y,z  (WASD/QE + slepen)
+import * as THREE from 'three/webgpu';
+import { createRenderer } from '../src/render/index.js';
+import { buildWorld } from '../src/world/index.js';
+const P = new URLSearchParams(location.search);
+const t0 = performance.now();
+const R = await createRenderer(document.getElementById('c'));
+const t1 = performance.now();
+const world = buildWorld(R.scene);
+const t2 = performance.now();
+const cam = (P.get('cam') || '30,3,14').split(',').map(Number), look = (P.get('look') || '-60,6,0').split(',').map(Number);
+R.camera.position.set(...cam); R.camera.lookAt(...look);
+if (P.get('fov')) { R.camera.fov = +P.get('fov'); }
+const resize = () => R.resize(innerWidth, innerHeight); addEventListener('resize', resize); resize();
+let yaw = Math.atan2(-(look[0] - cam[0]), -(look[2] - cam[2])), pitch = Math.atan2(look[1] - cam[1], Math.hypot(look[0] - cam[0], look[2] - cam[2]));
+const keys = new Set(); addEventListener('keydown', e => keys.add(e.key.toLowerCase())); addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+let drag = null; addEventListener('pointerdown', e => drag = [e.clientX, e.clientY]); addEventListener('pointerup', () => drag = null);
+addEventListener('pointermove', e => { if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.004; pitch = Math.max(-1.4, Math.min(1.4, pitch - (e.clientY - drag[1]) * 0.004)); drag = [e.clientX, e.clientY]; });
+const clock = new THREE.Timer(); let frames = 0, acc = 0;
+window.__ready = false;
+R.renderer.setAnimationLoop(() => {
+  clock.update(); const dt = Math.min(0.05, clock.getDelta());
+  const sp = keys.has('shift') ? 40 : 10, f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), r = new THREE.Vector3(-f.z, 0, f.x);
+  if (keys.has('w')) R.camera.position.addScaledVector(f, sp * dt); if (keys.has('s')) R.camera.position.addScaledVector(f, -sp * dt);
+  if (keys.has('d')) R.camera.position.addScaledVector(r, sp * dt); if (keys.has('a')) R.camera.position.addScaledVector(r, -sp * dt);
+  if (keys.has('e')) R.camera.position.y += sp * dt; if (keys.has('q')) R.camera.position.y -= sp * dt;
+  if (keys.size || drag) R.camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+  world.update(dt); R.render(dt);
+  frames++; acc += dt; if (acc > 1) { document.getElementById('s').textContent = `${R.backend} · ${Math.round(frames / acc)} fps · ${R.renderer.info.render.triangles} tris · ${R.renderer.info.render.drawCalls ?? R.renderer.info.render.calls} calls · init ${Math.round(t1 - t0)} ms, wereld ${Math.round(t2 - t1)} ms`; frames = 0; acc = 0; }
+  window.__frames = (window.__frames || 0) + 1;
+  if (P.has('still') && window.__frames >= +(P.get('still') || 3)) R.renderer.setAnimationLoop(null);
+});
+window.__R = R; window.__world = world;
+</script></body></html>
