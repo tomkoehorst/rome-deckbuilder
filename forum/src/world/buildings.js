@@ -68,7 +68,7 @@ function rostrumProto() {
     const parts = [];
     const ram = new THREE.ConeGeometry(0.35, 1.6, 8); ram.rotateX(Math.PI / 2); ram.translate(0, 0, 0.8); parts.push(ram);
     for (const y of [-0.22, 0, 0.22]) { const fin = boxM(0.9, 0.06, 1.3); fin.translate(0, y, 0.55); parts.push(fin); }
-    const head = boxB(0.9, 0.9, 0.3); head.translate(0, -0.45, 0); parts.push(head);
+    const head = boxB(0.7, 0.6, 0.25); head.translate(0, -0.3, 0); parts.push(head);
     return merge(parts);
   });
 }
@@ -83,6 +83,8 @@ function door(b, w, h, { frame = 'marble', leaf = 'bronze', open = 0 } = {}) {
   for (const sx of [-1, 1]) {
     b.add(leaf, boxB(w / 2, h, 0.12), T(sx * w / 4, 0, -0.15));
     for (let r = 0; r < 4; r++) b.add(leaf, boxB(w / 2 * 0.7, h / 4 * 0.7, 0.05), T(sx * w / 4, (r + 0.15) * h / 4, -0.07));
+    const stud = cached('door_stud', () => new THREE.SphereGeometry(0.05, 6, 4));
+    for (let r = 0; r <= 4; r++) for (let c = 0; c < 4; c++) b.addInstance(stud, 'gilded', T(sx * (w / 4 - w * 0.17 + (c / 3) * w * 0.34), (r / 4) * h * 0.96 + 0.05, -0.08));
   }
 }
 
@@ -112,9 +114,8 @@ export function temple(b, mats, s) {
       }
       // halfronde nis met het altaar op de plek van Caesars lijkverbranding
       const niche = new THREE.CylinderGeometry(nr, nr, hp, 24, 1, true, Math.PI / 2, Math.PI);
-      niche.scale(-1, 1, 1);
-      b.add('marbleAshlar', niche, T(0, hp / 2, s.d / 2));
-      b.add('nero', boxB(nr * 2, 0.05, nr), T(0, 0, s.d / 2 - nr / 2));
+      b.add('nicheWall', niche, T(0, hp / 2, s.d / 2));
+      b.add('marble', boxB(nr * 2, 0.08, nr), T(0, 0, s.d / 2 - nr / 2));
       b.add('marble', lathe([[0.001, 0], [0.9, 0], [0.9, 0.2], [0.75, 0.3], [0.75, 1.0], [0.9, 1.1], [0.9, 1.25], [0.001, 1.25]], 24), T(0, 0, s.d / 2 - nr * 0.55));
     } else {
       b.add('marbleAshlar', boxB(s.w, hp, pd), T(0, 0, zp0 + pd / 2));
@@ -198,7 +199,7 @@ export function temple(b, mats, s) {
   b.push(T(0, yE, zBF, Math.PI)); entablature(b, Lf + 1.7 * D, D, s.order, { friezeMat: paint }); b.pop();
   for (const sx of [-1, 1]) { b.push(T(sx * xF, yE, (zFF + zBF) / 2, sx * Math.PI / 2)); entablature(b, zFF - zBF, D, s.order, { friezeMat: paint }); b.pop(); }
   // plafond van de zuilenhal (cassetten)
-  b.add('wood', boxB(Lf - 0.2, 0.3, zFF - zBF - 0.2), T(0, yE + E.arch * 0.7, (zFF + zBF) / 2));
+  b.add('coffers', boxB(Lf - 0.2, 0.3, zFF - zBF - 0.2), T(0, yE + E.arch * 0.7, (zFF + zBF) / 2));
   // vulling onder het dak
   b.add('marble', boxB(Lf, E.total * 0.6, zFF - zBF), T(0, yE + E.arch, (zFF + zBF) / 2));
   // fronton en dak
@@ -309,8 +310,8 @@ export function basilicaJulia(b, mats, s) {
   const band = 14;
   const cz = (zF - Dd / 2) / 2, innerD = Dd - sd - 2 * band, innerW = W - 2 * band;
   for (const [x, z, w, d] of [[0, zF - band / 2, W - 1, band], [0, -Dd / 2 + band / 2, W - 1, band], [-W / 2 + band / 2, cz, band, innerD], [W / 2 - band / 2, cz, band, innerD]]) {
-    b.add('wood', boxB(w, 0.5, d), T(x, st + H1 - 0.2, z));
-    b.add('wood', boxB(w, 0.5, d), T(x, yTop - 0.3, z));
+    b.add('coffers', boxB(w, 0.5, d), T(x, st + H1 - 0.2, z));
+    b.add('coffers', boxB(w, 0.5, d), T(x, yTop - 0.3, z));
   }
   // middenschip: lichtbeuk met boogvensters
   const clerH = 7;
@@ -362,8 +363,8 @@ export function basilicaAemilia(b, mats, s) {
   b.add('tufa', arcadeWall(W, H1, 0.9, ops), T(0, st, zT));
   for (const o of ops) b.add('wood', boxB(o.w, o.h * 0.4, 0.1), T(o.x, st + o.h * 0.6, zT - 0.2));
   b.add('stuccoMarble', boxB(W, H2, 0.9), T(0, st + H1, zT));
-  b.add('wood', boxB(W, 0.4, pd), T(0, st + H1 - 0.2, zF - pd / 2));
-  b.add('wood', boxB(W, 0.4, pd), T(0, st + H1 + H2 - 0.2, zF - pd / 2));
+  b.add('coffers', boxB(W, 0.4, pd), T(0, st + H1 - 0.2, zF - pd / 2));
+  b.add('coffers', boxB(W, 0.4, pd), T(0, st + H1 + H2 - 0.2, zF - pd / 2));
   // grote zaal achter: buitenmuren en lichtbeuk
   const zHallF = zT - 6, zHallB = -Dd / 2;
   const hallD = zHallF - zHallB;

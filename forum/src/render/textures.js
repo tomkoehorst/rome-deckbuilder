@@ -108,8 +108,9 @@ export function marble({ n = 512, meters = 3, base = [0.84, 0.82, 0.78], vein = 
     const f = fbm(u, v, 4, 5, seed);
     const w = fbm(u, v, 2, 4, seed + 7);
     const t = Math.sin((u * 3 + v * 2) * Math.PI * 2 + w * 9 + f * 4);
-    let vn = Math.pow(1 - Math.abs(t), 18) * veins;
-    vn += Math.pow(1 - Math.abs(Math.sin((u - v * 2) * Math.PI * 4 + f * 7)), 40) * veins * 0.6;
+    let vn = Math.pow(1 - Math.abs(t), 28) * veins * (0.4 + w * 0.8);
+    vn += Math.pow(1 - Math.abs(Math.sin((u - v * 2) * Math.PI * 4 + f * 7)), 60) * veins * 0.35;
+    vn *= 0.55;
     let tint = 0.94 + f * 0.1;
     let joint = 0;
     if (blocks) {
@@ -352,6 +353,26 @@ export function opusSectile({ n = 512, meters = 3, seed = 83 } = {}) {
     r[i] = joint ? 0.8 : 0.25 + f * 0.1;
   }
   return pack({ rgb, height: h, rough: r, n, normalStrength: 2, meters });
+}
+
+// Cassettenplafond (lacunaria): verdiepte vakken, beschilderd blauw met vergulde rozet en rode lijst.
+export function coffers({ n = 256, meters = 1.4 } = {}) {
+  const rgb = new Float32Array(n * n * 3), h = new Float32Array(n * n), r = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n, i = y * n + x;
+    const d = Math.min(u, 1 - u, v, 1 - v); // afstand tot de rand van het vak
+    const cx = u - 0.5, cy = v - 0.5, rr = Math.hypot(cx, cy), a = Math.atan2(cy, cx);
+    let c, ht;
+    if (d < 0.1) { c = [0.86, 0.83, 0.77]; ht = 1; }                 // ribbe (marmer)
+    else if (d < 0.14) { c = [0.62, 0.16, 0.12]; ht = 0.75 - (d - 0.1) * 6; } // rode lijst
+    else if (d < 0.18) { c = [0.8, 0.78, 0.72]; ht = 0.5 - (d - 0.14) * 4; }  // trap
+    else { c = [0.1, 0.22, 0.48]; ht = 0.3; }                         // blauwe bodem
+    const petal = 0.1 + 0.04 * Math.cos(a * 8);
+    if (rr < petal) { c = [0.86, 0.66, 0.28]; ht = 0.45 + (petal - rr) * 3; r[i] = 0.3; } else r[i] = 0.75;
+    for (let k = 0; k < 3; k++) rgb[i * 3 + k] = c[k];
+    h[i] = ht;
+  }
+  return pack({ rgb, height: h, rough: r, n, normalStrength: 5, meters });
 }
 
 // Gras en aarde voor de heuvels.

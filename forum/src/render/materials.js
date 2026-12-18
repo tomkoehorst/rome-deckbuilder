@@ -35,7 +35,6 @@ export class Materials {
     const big = this.q === 'low' ? 512 : 1024;
     const flutesN = TX.flutes({ perTile: 4 });
     flutesN.repeat.set(6, 1);
-    const metal = TX.metalNoise({});
     const once = (f) => { let v; return () => (v ||= f()); };
     const marbleT = once(() => TX.marble({ n: N, meters: 3 }));
     const ashlarT = once(() => TX.marble({ n: big, meters: 6, blocks: [3, 10], veins: 0.25, seed: 4 }));
@@ -65,6 +64,7 @@ export class Materials {
       roofGilded: () => { const t = TX.roofTiles({ n: N, meters: 3, seed: 14 }); return std({ color: 0xe8b860, metalness: 1, roughness: 0.45, normalMap: t.normalMap }); },
       roofBronze: () => { const t = TX.roofTiles({ n: N, meters: 2, seed: 15 }); return std({ color: 0x9a7048, metalness: 1, roughness: 0.5, normalMap: t.normalMap }); },
       floorSectile: () => withTex(TX.opusSectile({ n: N, meters: 3 })),
+      coffers: () => { const t = TX.coffers({}); const m = withTex(t); m.metalness = 0; return m; },
       earth: () => withTex(TX.travertine({ n: N, meters: 6, seed: 81, base: [0.6, 0.53, 0.44] })),
       brick: () => withTex(TX.brick({ n: N, meters: 2 })),
       stucco: () => withTex(TX.stucco({ n: N, meters: 4 })),
@@ -76,9 +76,9 @@ export class Materials {
       peperino: () => withTex(TX.tufa({ n: N, meters: 4, base: [0.48, 0.47, 0.44], seed: 73 })),
       grass: () => withTex(TX.grass({ n: N, meters: 8 })),
       // metalen
-      bronze: () => std({ color: 0xa8784a, metalness: 1, roughness: 1, roughnessMap: metal }),
+      bronze: () => std({ color: 0x8a5e38, metalness: 1, roughness: 0.42 }),
       darkBronze: () => std({ color: 0x5a4030, metalness: 1, roughness: 0.55 }),
-      gilded: () => std({ color: 0xf0c060, metalness: 1, roughness: 0.9, roughnessMap: metal, emissive: 0x000000 }),
+      gilded: () => std({ color: 0xe8b450, metalness: 1, roughness: 0.32 }),
       // beschildering (polychromie)
       paintRed: () => std({ color: 0x8e2a1e, roughness: 0.75 }),
       paintBlue: () => std({ color: 0x1f4a8c, roughness: 0.75 }), // Egyptisch blauw
@@ -91,6 +91,7 @@ export class Materials {
       leavesOlive: () => std({ color: 0x5b6b48, roughness: 0.9, side: THREE.DoubleSide }),
       bark: () => std({ color: 0x4b3a2c, roughness: 1 }),
       water: () => std({ color: 0x1c2a2a, roughness: 0.05, metalness: 0.1 }),
+      nicheWall: () => { const t = ashlarT(); return std({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, roughness: 1, side: THREE.DoubleSide }); },
       capital: () => {
         const t = marbleT();
         return std({ map: t.map, roughnessMap: t.roughnessMap, roughness: 1, side: THREE.DoubleSide });
