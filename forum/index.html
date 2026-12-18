@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forum Romanum 14 n.Chr.</title>
+<meta name="claude:search" content="Een 3D-wandeling door het Forum Romanum zoals het eruitzag in 14 n.Chr. Je loopt als Romeinse burger in toga met WASD over het plein en klikt op tempels, basilica's en de senaat voor een beschrijving met historische bronnen. Gerenderd met WebGPU, met minikaart en warme middaglicht.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#241c13;--paper:#f3ead6;--red:#8e2a1e;--gold:#c9a24a;--shade:rgba(28,20,12,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1b140d;color:var(--ink);font:16px/1.55 "Source Serif 4",Georgia,serif}
+canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none;cursor:grab}
+h1,h2,.cap{font-family:Cinzel,"Times New Roman",serif;letter-spacing:.04em}
+#hud{position:fixed;left:16px;top:14px;color:#fff8e8;text-shadow:0 1px 3px #000a;pointer-events:none}
+#hud h1{margin:0;font-size:22px;font-weight:700}
+#hud p{margin:2px 0 0;font-size:14px;opacity:.9}
+#keys{position:fixed;left:16px;bottom:14px;color:#fff8e8;font-size:13px;text-shadow:0 1px 3px #000;background:var(--shade);padding:8px 12px;border-radius:8px;line-height:1.7}
+#keys b{display:inline-block;min-width:22px;text-align:center;border:1px solid #fff6;border-radius:4px;padding:0 5px;margin-right:2px;font-family:system-ui;font-size:12px}
+#minimap{position:fixed;right:16px;bottom:14px;width:190px;height:190px;border-radius:10px;border:2px solid var(--gold);box-shadow:0 4px 16px #0007}
+#backend{position:fixed;right:16px;top:14px;color:#fff8e8;font:12px system-ui;background:var(--shade);padding:4px 8px;border-radius:6px}
+#hover{position:fixed;left:0;top:0;pointer-events:none;background:var(--shade);color:#fff3d6;padding:4px 10px;border-radius:6px;font:600 14px Cinzel,serif;white-space:nowrap}
+#near{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:var(--shade);color:#fff3d6;padding:8px 16px;border-radius:999px;font-size:15px;white-space:nowrap}
+#near b{font-family:Cinzel,serif;color:#f2c14e;margin-right:6px}
+#near span{opacity:.85}
+#info{position:fixed;right:16px;top:50px;bottom:220px;width:min(420px,calc(100vw - 32px));overflow-y:auto;background:var(--paper);border-radius:12px;box-shadow:0 10px 40px #000a;padding:22px 24px 18px;border-top:6px solid var(--red)}
+#info h2{margin:0;font-size:24px;line-height:1.15;color:var(--red)}
+#info-nl{margin:4px 0 0;font-weight:600}
+#info-date{margin:2px 0 12px;font-size:14px;color:#6b5a43}
+#info p{margin:0 0 10px}
+#info h3{font:600 13px system-ui;margin:14px 0 4px;color:#6b5a43}
+#info-cert{font-size:14px;background:#e8dcc0;padding:8px 10px;border-radius:6px;margin:0}
+#info ul{margin:0;padding-left:18px;font-size:14px}
+#info-close{position:absolute;right:10px;top:10px;width:44px;height:44px;border:0;background:none;font-size:26px;cursor:pointer;color:var(--ink);border-radius:8px}
+#info-close:focus-visible,#intro-go:focus-visible{outline:3px solid var(--gold)}
+.over{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(30,20,10,.55),rgba(15,10,5,.9))}
+.card{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--paper);border-radius:14px;padding:28px 30px;box-shadow:0 20px 60px #000c;border-top:8px solid var(--red)}
+.card h2{margin:0;font-size:40px;line-height:1.05;color:var(--red)}
+.card .when{margin:4px 0 14px;font:600 16px Cinzel,serif;color:#6b5a43}
+.card details{margin-top:12px;font-size:14px}
+.card summary{cursor:pointer;font-weight:600}
+#intro-go{margin-top:18px;font:700 17px Cinzel,serif;letter-spacing:.06em;background:var(--red);color:#fff6e0;border:0;border-radius:8px;padding:12px 26px;cursor:pointer;min-height:44px}
+#loading .card{text-align:center}
+[hidden]{display:none!important}
+@media(max-width:700px){#minimap{width:120px;height:120px}#info{top:auto;bottom:0;right:0;width:100%;max-height:60vh;border-radius:12px 12px 0 0}#keys{display:none}}
+</style>
+</head>
+<body>
+<canvas id="scene" tabindex="0"></canvas>
+<div id="hud"><h1>Forum Romanum</h1><p>Zomer 14 n.Chr., het jaar waarin Augustus sterft</p></div>
+<div id="backend">…</div>
+<div id="keys"><b>W</b><b>A</b><b>S</b><b>D</b> lopen · <b>Shift</b> rennen · slepen draait de camera · scrollen zoomt · <b>E</b> of klik: uitleg</div>
+<canvas id="minimap" width="380" height="380"></canvas>
+<div id="hover" hidden></div>
+<div id="near" hidden></div>
+<aside id="info" hidden>
+  <button id="info-close" aria-label="Sluiten">×</button>
+  <h2 id="info-name"></h2>
+  <p id="info-nl"></p>
+  <p id="info-date"></p>
+  <div id="info-text"></div>
+  <h3>Hoe zeker is dit?</h3>
+  <p id="info-cert"></p>
+  <h3>Bronnen</h3>
+  <ul id="info-src"></ul>
+</aside>
+<div id="intro" class="over" hidden>
+  <div class="card">
+    <h2>Forum Romanum</h2>
+    <p class="when" id="intro-when"></p>
+    <p id="intro-text"></p>
+    <p>Loop met <b>W A S D</b> (Shift om te rennen), sleep met de muis om rond te kijken en klik op een gebouw, of druk <b>E</b> als je ervoor staat, voor wat je ziet en waar we dat van weten.</p>
+    <details><summary>Over deze reconstructie</summary>
+      <p>Plattegrond geschematiseerd, maten afgerond op hele meters. De gebouwen zijn voorlopig eenvoudige blokmodellen; details volgen.</p>
+      <ul id="about-src"></ul>
+    </details>
+    <button id="intro-go">Betreed het Forum</button>
+  </div>
+</div>
+<div id="loading" class="over"><div class="card"><h2>Forum Romanum</h2><p id="loading-text">Laden…</p></div></div>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.webgpu.js",
+  "three/webgpu": "./vendor/three/build/three.webgpu.js",
+  "three/tsl": "./vendor/three/build/three.tsl.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
