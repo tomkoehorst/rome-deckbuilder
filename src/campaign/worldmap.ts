@@ -134,6 +134,21 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
   const edge = (x: number, y: number) => Math.min(x, y, W - 1 - x, H - 1 - y);
   const h0 = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) { const v = raw[i]; h0[i] = v < 64 ? -0.05 - ((64 - v) / 64) * 0.3 : 0.015 + Math.pow((v - 64) / 191, 1.25) * HSCALE; }
+  // zacht land/zee-veld (-1..1): de kustlijn volgt dit veld, zodat er geen trapjes van het raster overblijven
+  let sm = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) sm[i] = h0[i] > 0 ? 1 : -1;
+  for (let pass = 0; pass < 3; pass++) {
+    const o = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let s = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const wgt = (dx ? 1 : 2) * (dy ? 1 : 2); s += sm[yy * W + xx] * wgt; n += wgt;
+      }
+      o[y * W + x] = s / n;
+    }
+    sm = o;
+  }
   const heights = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
@@ -144,6 +159,8 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
       const wgt = dx || dy ? 1 : 2; s += v * wgt; n += wgt;
     }
     let h = s / n;
+    const c = sm[i], ac = Math.min(1, Math.abs(c) * 1.6);
+    if (ac < 1) { const hs = c > 0 ? Math.max(h, 0.008) : Math.min(h, -0.02); h = c * 0.04 * (1 - ac) + hs * ac; }
     const e = edge(x, y);
     if (e < 6) h = h * (e / 6) + -0.02 * (1 - e / 6);
     heights[i] = h;
@@ -166,9 +183,22 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
   const seeds: { p: number; lon: number; lat: number }[] = [];
   provDefs.forEach((p, pi) => p.seeds.forEach(([lon, lat]) => seeds.push({ p: pi + 1, lon, lat })));
   const prov = new Uint8Array(PW * PH);
+  // landdekking per pixel (0..1), zodat de kust in de politieke laag zacht verloopt in plaats van trapjes
+  const cov = new Float32Array(PW * PH);
+  const sx = (W - 1) / (PW - 1), sy = (H - 1) / (PH - 1);
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+    const fx = x * sx, fy = y * sy;
+    if (Math.min(fx, fy, W - 1 - fx, H - 1 - fy) < 3) continue;
+    const h = sampleG(fx, fy);
+    if (h > 0.05) { cov[y * PW + x] = 1; continue; }
+    if (h < -0.06) continue;
+    let n = 0;
+    for (let j = -1.5; j <= 1.5; j++) for (let k = -1.5; k <= 1.5; k++) if (sampleG(fx + k * sx * 0.25, fy + j * sy * 0.25) >= 0.004) n++;
+    cov[y * PW + x] = n / 16;
+  }
   for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
     const fx = (x / (PW - 1)) * (W - 1), fy = (y / (PH - 1)) * (H - 1);
-    if (sampleG(fx, fy) < 0.004 || Math.min(fx, fy, W - 1 - fx, H - 1 - fy) < 3) continue;
+    if (cov[y * PW + x] <= 0) continue;
     const lon = pLon(x), lat = pLat(y);
     const wl = lon + nz(lon * 1.3, lat * 1.3) * 0.45 + nz3(lon * 6, lat * 6) * 0.05, wa = lat + nz(lon * 1.3 + 50, lat * 1.3 + 50) * 0.45 + nz3(lon * 6 + 9, lat * 6) * 0.05;
     let best = 0, bd = 1e9;
@@ -188,7 +218,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     const i = y * PW + x, id = prov[i]; if (!id) continue;
     if (id !== 255) provPixels[id - 1].push(i);
     const n = [prov[i - 1], prov[i + 1], prov[i - PW], prov[i + PW]];
-    if (n.some((o) => o && o !== id)) edgeKind[i] = 1; else if (n.some((o) => !o)) edgeKind[i] = 2;
+    if (n.some((o) => o && o !== id)) edgeKind[i] = 1; else if (cov[i] < 1) edgeKind[i] = 2;
   }
 
   mark("provinces");
@@ -326,7 +356,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
   const geo = new THREE.PlaneGeometry(width, depth, W - 1, H - 1);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < W * H; i++) pos.setY(i, heights[i]);
+  for (let i = 0; i < W * H; i++) { const h = heights[i]; pos.setY(i, h < 0 ? h * 0.22 : h); } // zeebodem ondiep houden: anders zakt hij onder de tafel
   geo.computeVertexNormals();
   const landMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   {
@@ -643,7 +673,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
         if (political) { r = r * (1 - s) + COAST[0] * s; g = g * (1 - s) + COAST[1] * s; b = b * (1 - s) + COAST[2] * s; a = 230; }
         else { r = COAST[0]; g = COAST[1]; b = COAST[2]; a = 55; }
       }
-      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a * cov[i];
     }
     pctx.putImageData(polImg, 0, 0);
     polTex.needsUpdate = true;
@@ -657,7 +687,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     const paint = (pid: number, rgb: number[], fill: number, edgeA: number) => {
       for (const i of provPixels[pid - 1]) {
         const o = i * 4, e = edgeKind[i] === 1 || edgeKind[i] === 2;
-        d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = e ? edgeA : fill;
+        d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = (e ? edgeA : fill) * cov[i];
         lastHi.push(i);
       }
     };
