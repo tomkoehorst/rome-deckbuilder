@@ -1,0 +1,401 @@
+// De Zitting: een senaatsstrijd als bord met senatorgroepen, een klok en kaarten met twee gebruikswijzen.
+
+export type Interest = "traditie" | "geld" | "veiligheid" | "eer";
+export type Rhet = "ex" | "arg" | "per";
+export type GroupId = string;
+
+export const INTEREST_LABEL: Record<Interest, string> = {
+  traditie: "Traditie", geld: "Geld", veiligheid: "Veiligheid", eer: "Eer",
+};
+export const RHET_LABEL: Record<Rhet, string> = { ex: "Opening", arg: "Argument", per: "Slot" };
+
+export type Group = {
+  id: GroupId; name: string; who: string; votes: number;
+  interest: Interest | null; lean: number; pledge: number;
+};
+
+export const LEAN_MAX = 5;
+
+export const START_GROUPS: Group[] = [
+  { id: "adel", name: "Oude adel", who: "Consulaire families, hoeders van de mos maiorum", votes: 80, interest: "traditie", lean: -3, pledge: 0 },
+  { id: "ridders", name: "Ridders", who: "Rijk geworden senatoren met belangen in de handel", votes: 50, interest: "geld", lean: 0, pledge: 0 },
+  { id: "pompeianen", name: "Pompeianen", who: "Mannen van Pompeius, gevoelig voor zijn aanzien", votes: 60, interest: "eer", lean: -1, pledge: 0 },
+  { id: "veteranen", name: "Oud-officieren", who: "Willen land voor hun soldaten", votes: 40, interest: "veiligheid", lean: 2, pledge: 0 },
+  { id: "jongeren", name: "Jonge honden", who: "Ambitieuze nieuwkomers op zoek naar naam", votes: 30, interest: "eer", lean: 1, pledge: 0 },
+  { id: "twijfelaars", name: "Achterbank", who: "Pedarii: stemmen met wie op dat moment wint", votes: 40, interest: null, lean: 0, pledge: 0 },
+];
+
+// Effect van één helft van een kaart.
+export type Effect = {
+  sway?: number;        // verschuif doelgroep naar jou
+  pledge?: number;      // toezegging op doelgroep: vangt Cato's verschuivingen op
+  swayAppeal?: number;  // verschuif alle groepen met het belang van de kaart
+  cancel?: boolean;     // verijdel een plan van Cato
+  draw?: number;
+  ap?: number;
+  denarii?: number;     // + krijgen, - kosten
+  scandal?: number;
+};
+export type Card = {
+  id: string; name: string; latin?: string; cost: number;
+  rhet: Rhet | null; appeal: Interest | null;
+  zaal: Effect; gang: Effect; gangName: string;
+};
+
+export const CARDS: Record<string, Card> = {
+  captatio: { id: "captatio", name: "Captatio benevolentiae", latin: "De zaal welwillend stemmen", cost: 1, rhet: "ex", appeal: null,
+    zaal: { sway: 1, draw: 1 }, gangName: "Vleierij", gang: { sway: 2, scandal: 1 } },
+  exemplum: { id: "exemplum", name: "Exemplum", latin: "Een voorbeeld uit de voorouders", cost: 1, rhet: "arg", appeal: "traditie",
+    zaal: { sway: 1 }, gangName: "Familiebanden", gang: { sway: 2, pledge: 1, scandal: 1 } },
+  schatkist: { id: "schatkist", name: "Cijfers van de schatkist", cost: 1, rhet: "arg", appeal: "geld",
+    zaal: { sway: 1 }, gangName: "Omkoping", gang: { sway: 4, denarii: -20, scandal: 1 } },
+  galliers: { id: "galliers", name: "Dreiging uit Gallië", cost: 1, rhet: "arg", appeal: "veiligheid",
+    zaal: { sway: 1 }, gangName: "Veteranen voor de deur", gang: { sway: 3, scandal: 1 } },
+  eer: { id: "eer", name: "De eer van Rome", cost: 1, rhet: "arg", appeal: "eer",
+    zaal: { sway: 1 }, gangName: "Belofte van een ambt", gang: { sway: 3, scandal: 1 } },
+  peroratio: { id: "peroratio", name: "Peroratio", latin: "Het slot dat de zaal doet opstaan", cost: 1, rhet: "per", appeal: null,
+    zaal: { sway: 1 }, gangName: "Vriendendienst", gang: { pledge: 2, scandal: 1 } },
+  interruptie: { id: "interruptie", name: "Interruptie", latin: "Hem in de rede vallen", cost: 1, rhet: null, appeal: null,
+    zaal: { cancel: true }, gangName: "Roepers op de galerij", gang: { cancel: true, ap: 1, scandal: 1 } },
+  tong: { id: "tong", name: "Gouden tong", latin: "Wie spreekt als jij, wordt onthouden", cost: 1, rhet: "per", appeal: null,
+    zaal: { sway: 2, draw: 1 }, gangName: "Fluistercampagne", gang: { sway: 3, scandal: 1 } },
+  // Voorbereiding: extra kaarten
+  cincinnatus: { id: "cincinnatus", name: "Het voorbeeld van Cincinnatus", cost: 2, rhet: "arg", appeal: "traditie",
+    zaal: { sway: 3, pledge: 1 }, gangName: "Oude schulden innen", gang: { pledge: 3, scandal: 1 } },
+  crassus: { id: "crassus", name: "Het geld van Crassus", cost: 1, rhet: null, appeal: "geld",
+    zaal: { denarii: 30, draw: 1 }, gangName: "Grote omkoping", gang: { sway: 5, denarii: -30, scandal: 1 } },
+  forum: { id: "forum", name: "De menigte op het forum", cost: 2, rhet: "arg", appeal: "veiligheid",
+    zaal: { swayAppeal: 1 }, gangName: "Knokploeg van Clodius", gang: { swayAppeal: 2, scandal: 2 } },
+  gezag: { id: "gezag", name: "Gezag van de consul", cost: 0, rhet: null, appeal: null,
+    zaal: { ap: 1 }, gangName: "Lictoren in de deuropening", gang: { ap: 2, scandal: 1 } },
+  triomf: { id: "triomf", name: "Herinnering aan een triomf", cost: 1, rhet: "per", appeal: "eer",
+    zaal: { sway: 2 }, gangName: "Gladiatorenspelen beloven", gang: { swayAppeal: 1, denarii: -20, scandal: 1 } },
+  // Kaarten van vrienden, familie en ambten (campagne)
+  gravitas: { id: "gravitas", name: "Gravitas van Cato", latin: "Een knik van de strengste man van Rome", cost: 1, rhet: "arg", appeal: "traditie",
+    zaal: { sway: 2, pledge: 1 }, gangName: "Een stil woord met de oude families", gang: { pledge: 3, scandal: 1 } },
+  pompeius: { id: "pompeius", name: "Veteranen van Pompeius", latin: "Zijn mannen staan achter je", cost: 1, rhet: "arg", appeal: "veiligheid",
+    zaal: { sway: 2 }, gangName: "Soldaten op het forum", gang: { swayAppeal: 2, scandal: 1 } },
+  filippica: { id: "filippica", name: "Een redevoering van Cicero", latin: "Quo usque tandem…", cost: 2, rhet: "per", appeal: null,
+    zaal: { sway: 3, draw: 1 }, gangName: "Een venijnig pamflet", gang: { sway: 4, scandal: 1 } },
+  clementia: { id: "clementia", name: "Clementia", latin: "De mildheid van Caesar", cost: 1, rhet: "ex", appeal: "eer",
+    zaal: { sway: 1, pledge: 1, draw: 1 }, gangName: "Schulden kwijtschelden", gang: { sway: 3, denarii: -20, scandal: 1 } },
+  huwelijk: { id: "huwelijk", name: "Schoonfamilie", latin: "Een huwelijk is een verbond", cost: 0, rhet: null, appeal: null,
+    zaal: { pledge: 1, draw: 1 }, gangName: "Familieberaad", gang: { pledge: 2, ap: 1, scandal: 1 } },
+  fasces: { id: "fasces", name: "De fasces van de consul", latin: "Twaalf lictoren gaan je voor", cost: 0, rhet: "ex", appeal: null,
+    zaal: { ap: 1, draw: 1 }, gangName: "Lictoren voor de deur", gang: { ap: 2, scandal: 1 } },
+  praetexta: { id: "praetexta", name: "Toga praetexta", latin: "De purperen zoom van het ambt", cost: 0, rhet: null, appeal: null,
+    zaal: { draw: 2 }, gangName: "Ambtelijke gunsten", gang: { sway: 2, scandal: 1 } },
+};
+
+export const STARTER = ["captatio", "captatio", "exemplum", "schatkist", "galliers", "eer", "peroratio", "peroratio", "interruptie", "interruptie"];
+export const PREP_POOL = ["cincinnatus", "crassus", "forum", "gezag", "triomf"];
+
+export type Intent =
+  | { kind: "speech"; target: GroupId; amount: number; title: string }
+  | { kind: "glare"; targets: GroupId[]; title: string }
+  | { kind: "filibuster"; title: string }
+  | { kind: "expose"; title: string };
+
+export type Power = { speech: number; final: number; second: number; secondFrom: number; glare: number; filibuster: boolean };
+export type Scenario = {
+  id: string; title: string; place: string; intro: string;
+  foe: string; foeFull: string; foeTitle: string;
+  rounds: number; roundNames: string[]; groups: Group[]; power: Power;
+  yes: string; no: string; winText: string; loseText: string;
+  venue?: "curia" | "forum";
+  winNote?: string; loseNote?: string;
+};
+
+export const SENATE: Scenario = {
+  id: "senaat", title: "De Zitting", place: "Curia Hostilia, 59 v.Chr. · Stemming over de Lex agraria",
+  intro: "59 v.Chr. Je brengt de Lex agraria in: land voor de veteranen. Cato zal alles doen om haar tegen te houden.",
+  foe: "Cato", foeFull: "Marcus Porcius Cato", foeTitle: "Toespraak over de voorouders",
+  rounds: 5, roundNames: ["Ochtend", "Voormiddag", "Middag", "Namiddag", "Zonsondergang"],
+  groups: START_GROUPS, power: { speech: 4, final: 5, second: 3, secondFrom: 2, glare: 3, filibuster: true },
+  yes: "Voor de wet", no: "Tegen", winText: "De Lex agraria is aangenomen", loseText: "De Lex agraria is verworpen",
+};
+
+export const TRIAL: Scenario = {
+  id: "proces", title: "Je eerste pleidooi", place: "Forum Romanum, 70 v.Chr. · Rechtszaak om afpersing",
+  intro: "70 v.Chr. Je vriend Publius wordt beschuldigd van afpersing in Sicilië. Jij verdedigt hem. De jury bestaat uit drie blokken.",
+  foe: "de aanklager", foeFull: "De aanklager, Sextus Naevius", foeTitle: "Aanklacht",
+  rounds: 3, roundNames: ["Ochtend", "Middag", "Avond"],
+  groups: [
+    { id: "senatoren", name: "Senatoren", who: "Juryleden uit de senaat, hechten aan het oude recht", votes: 25, interest: "traditie", lean: -1, pledge: 0 },
+    { id: "jridders", name: "Ridders", who: "Juryleden uit de ridderstand, denken aan de handel", votes: 25, interest: "geld", lean: 0, pledge: 0 },
+    { id: "aerarii", name: "Schatkistburgers", who: "Tribuni aerarii: brave burgers die orde willen", votes: 25, interest: "veiligheid", lean: 0, pledge: 0 },
+  ],
+  power: { speech: 3, final: 3, second: 0, secondFrom: 99, glare: 2, filibuster: false },
+  yes: "Vrijspraak", no: "Schuldig", winText: "Publius is vrijgesproken", loseText: "Publius is veroordeeld", venue: "forum",
+};
+
+export type Setup = { scenario: Scenario; deck: string[]; denarii: number; scandal: number; lean: Record<string, number>; prep: boolean };
+
+export type CardInst = { uid: number; id: string };
+export type Phase = "prep" | "play" | "end";
+export type LogLine = { text: string; tone?: "good" | "bad" | "note" };
+
+export type State = {
+  v: 2; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
+  round: number; rounds: number;
+  groups: Group[];
+  draw: CardInst[]; hand: CardInst[]; discard: CardInst[]; nextUid: number;
+  ap: number; apNext: number; denarii: number; scandal: number;
+  speech: number;           // 0 = niets, 1 = geopend, 2 = beargumenteerd
+  targeted: GroupId[];      // groepen die je deze beurt in de zaal toesprak
+  intents: (Intent & { cancelled?: boolean })[];
+  prepOffer: string[]; prepPicked: string[];
+  log: LogLine[];
+  result?: { you: number; cato: number; abstain: number; won: boolean };
+};
+
+const AP = 3, HAND = 5;
+
+function rnd(s: State): number {
+  let t = (s.rng += 0x6d2b79f5);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle<T>(s: State, a: T[]): T[] {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(s) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+export const RUMOR_AT = [3, 5];
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+const clamp = (n: number) => Math.max(-LEAN_MAX, Math.min(LEAN_MAX, n));
+export const groupOf = (s: State, id: GroupId) => s.groups.find((g) => g.id === id)!;
+
+export function tally(groups: Group[]) {
+  let you = 0, cato = 0, abstain = 0;
+  for (const g of groups) { if (g.lean > 0) you += g.votes; else if (g.lean < 0) cato += g.votes; else abstain += g.votes; }
+  return { you, cato, abstain };
+}
+
+export const DEFAULT_SETUP: Setup = { scenario: SENATE, deck: STARTER, denarii: 40, scandal: 0, lean: {}, prep: true };
+
+export function newGame(seed: number, setup: Setup = DEFAULT_SETUP): State {
+  const sc = setup.scenario;
+  const s: State = {
+    v: 2, sc, deck: [...setup.deck], phase: "prep", seed, rng: seed >>> 0, round: 1, rounds: sc.rounds,
+    groups: sc.groups.map((g) => ({ ...g, lean: clamp(g.lean + (setup.lean[g.id] ?? 0)) })),
+    draw: [], hand: [], discard: [], nextUid: 1,
+    ap: AP, apNext: AP, denarii: setup.denarii, scandal: setup.scandal, speech: 0, targeted: [],
+    intents: [], prepOffer: [], prepPicked: [],
+    log: [{ text: sc.intro, tone: "note" }],
+  };
+  if (setup.prep) s.prepOffer = shuffle(s, PREP_POOL.filter((id) => !setup.deck.includes(id))).slice(0, 4);
+  else begin(s);
+  return s;
+}
+
+function begin(s: State) {
+  const ids = [...s.deck, ...s.prepPicked];
+  s.draw = shuffle(s, ids.map((id) => ({ uid: s.nextUid++, id })));
+  s.phase = "play";
+  s.log.push({ text: s.sc.id === "senaat" ? "De zitting wordt geopend. Bij zonsondergang wordt gestemd." : "De zaak wordt geopend. 's Avonds spreekt de jury haar oordeel uit.", tone: "note" });
+  startRound(s);
+}
+
+function drawCards(s: State, n: number) {
+  for (let i = 0; i < n; i++) {
+    if (!s.draw.length) { if (!s.discard.length) return; s.draw = shuffle(s, s.discard); s.discard = []; }
+    s.hand.push(s.draw.pop()!);
+  }
+}
+
+// Waar zou Cato het liefst aanvallen? Groepen die net naar jou overhellen, gewogen naar stemmen.
+function catoTargets(s: State, n: number): GroupId[] {
+  const scored = s.groups.map((g) => {
+    const lean = g.lean - Math.min(g.pledge, 2) * 0.5;
+    let w = lean >= 3 ? 0.6 : lean >= 1 ? 2 : lean === 0 ? 1.6 : lean >= -2 ? 0.9 : 0.15;
+    return { id: g.id, score: g.votes * w * (0.75 + rnd(s) * 0.5) };
+  }).sort((a, b) => b.score - a.score);
+  return scored.slice(0, n).map((x) => x.id);
+}
+
+function planIntents(s: State) {
+  const P = s.sc.power;
+  const last = s.round === s.rounds;
+  const out: Intent[] = [];
+  const t = catoTargets(s, Math.min(s.groups.length, 2 + P.glare));
+  if (s.scandal >= 2) out.push({ kind: "expose", title: "Onthulling" });
+  out.push({ kind: "speech", target: t[0], amount: last ? P.final : P.speech, title: last ? "Slotpleidooi" : s.sc.foeTitle });
+  if (P.filibuster && !last && s.round >= 2 && rnd(s) < 0.35) out.push({ kind: "filibuster", title: "Hij houdt het woord" });
+  else out.push({ kind: "glare", targets: t.slice(1, 1 + P.glare), title: "Strenge blik" });
+  if (P.second && s.round >= P.secondFrom) out.push({ kind: "speech", target: last ? t[1] : t[1 + P.glare] ?? t[1], amount: P.second, title: "Beroep op de mos maiorum" });
+  s.intents = out;
+}
+
+export function intentText(s: State, it: Intent): string {
+  switch (it.kind) {
+    case "speech": return `${groupOf(s, it.target).name} −${it.amount}`;
+    case "glare": return it.targets.map((t) => `${groupOf(s, t).name} −1`).join(", ");
+    case "filibuster": return "Volgende beurt 1 Auctoritas minder";
+    case "expose": return `Groepen met belang Traditie of Eer −${Math.floor(s.scandal / 2)} (1 per 2 Schandaal)`;
+  }
+}
+
+function shift(s: State, id: GroupId, amount: number, by: string) {
+  const g = groupOf(s, id);
+  if (amount < 0 && g.pledge > 0) {
+    const absorbed = Math.min(g.pledge, -amount);
+    g.pledge -= absorbed; amount += absorbed;
+    if (absorbed) s.log.push({ text: `${g.name}: toezegging vangt ${absorbed} op.`, tone: "note" });
+  }
+  if (!amount) return;
+  const before = g.lean; g.lean = clamp(g.lean + amount);
+  const d = g.lean - before;
+  if (d) s.log.push({ text: `${by}: ${g.name} ${d > 0 ? "+" : ""}${d}.`, tone: d > 0 ? "good" : "bad" });
+}
+
+function startRound(s: State) {
+  s.ap = s.apNext; s.apNext = AP; s.speech = 0; s.targeted = [];
+  drawCards(s, HAND);
+  planIntents(s);
+}
+
+export function needsTarget(c: Card, mode: "zaal" | "gang"): "group" | "intent" | null {
+  const e = mode === "zaal" ? c.zaal : c.gang;
+  if (e.cancel) return "intent";
+  if (e.sway || e.pledge) return "group";
+  return null;
+}
+export function canPlay(s: State, c: Card, mode: "zaal" | "gang"): string | null {
+  if (s.phase !== "play") return "Niet nu";
+  if (c.cost > s.ap) return "Te weinig Auctoritas";
+  const e = mode === "zaal" ? c.zaal : c.gang;
+  if (e.denarii && e.denarii < 0 && s.denarii < -e.denarii) return `Kost ${-e.denarii} denarii`;
+  if (e.cancel && !s.intents.some((i) => !i.cancelled && i.kind !== "expose")) return `Geen plan meer om te verijdelen`;
+  return null;
+}
+
+export type Action =
+  | { type: "PREP_PICK"; id: string }
+  | { type: "BEGIN" }
+  | { type: "PLAY"; uid: number; mode: "zaal" | "gang"; target?: GroupId; intent?: number }
+  | { type: "END_TURN" }
+  | { type: "RESTART"; seed: number };
+
+export function reduce(prev: State, a: Action): State {
+  const s: State = structuredClone(prev);
+  s.log = prev.log.slice(-60);
+  switch (a.type) {
+    case "RESTART": return prev;
+    case "PREP_PICK": {
+      if (s.phase !== "prep") return prev;
+      const i = s.prepPicked.indexOf(a.id);
+      if (i >= 0) s.prepPicked.splice(i, 1); else if (s.prepPicked.length < 2) s.prepPicked.push(a.id);
+      return s;
+    }
+    case "BEGIN": {
+      if (s.phase !== "prep" || s.prepPicked.length !== 2) return prev;
+      begin(s);
+      return s;
+    }
+    case "PLAY": {
+      const idx = s.hand.findIndex((c) => c.uid === a.uid);
+      if (idx < 0) return prev;
+      const card = CARDS[s.hand[idx].id];
+      if (canPlay(s, card, a.mode)) return prev;
+      const need = needsTarget(card, a.mode);
+      if (need === "group" && !a.target) return prev;
+      if (need === "intent" && (a.intent == null || !s.intents[a.intent] || s.intents[a.intent].cancelled || s.intents[a.intent].kind === "expose")) return prev;
+      const e = a.mode === "zaal" ? card.zaal : card.gang;
+      const label = a.mode === "zaal" ? card.name : card.gangName;
+      s.ap -= card.cost;
+      const [inst] = s.hand.splice(idx, 1);
+      s.discard.push(inst);
+      if (e.denarii) s.denarii += e.denarii;
+      if (e.ap) s.ap += e.ap;
+      if (e.cancel && a.intent != null) {
+        s.intents[a.intent].cancelled = true;
+        s.log.push({ text: `${label}: "${s.intents[a.intent].title}" van ${s.sc.foe} gaat niet door.`, tone: "good" });
+      }
+      if (a.target) {
+        const g = groupOf(s, a.target);
+        let sway = e.sway ?? 0;
+        const match = a.mode === "zaal" && card.appeal && g.interest === card.appeal;
+        if (match) sway *= 2;
+        if (sway) shift(s, a.target, sway, match ? `${label} (raakt hun belang)` : label);
+        if (e.pledge) { g.pledge += e.pledge; s.log.push({ text: `${label}: ${g.name} krijgt toezegging ${e.pledge}.`, tone: "good" }); }
+        if (a.mode === "zaal" && !s.targeted.includes(a.target)) s.targeted.push(a.target);
+      }
+      if (e.swayAppeal && card.appeal) {
+        for (const g of s.groups) if (g.interest === card.appeal) shift(s, g.id, e.swayAppeal, label);
+      }
+      if (e.scandal) {
+        const before = s.scandal;
+        s.scandal += e.scandal;
+        s.log.push({ text: `In de wandelgang: Schandaal ${s.scandal}.`, tone: "bad" });
+        // Geruchten: bij 3 en 5 Schandaal reageert de zaal meteen
+        for (const t of RUMOR_AT) if (before < t && s.scandal >= t) {
+          s.log.push({ text: "Er gaan geruchten door de zaal over wat je in de wandelgang doet.", tone: "bad" });
+          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -1, "Geruchten");
+        }
+        // Wie nu pas schandaal maakt, krijgt de onthulling nog deze beurt over zich heen
+        if (s.scandal >= 2 && !s.intents.some((i) => i.kind === "expose")) {
+          s.intents.unshift({ kind: "expose", title: "Onthulling" });
+          s.log.push({ text: `${cap(s.sc.foe)} heeft je gezien. Hij bereidt een onthulling voor.`, tone: "bad" });
+        }
+      }
+      // De toespraak: opening, argument, slot
+      if (a.mode === "zaal" && card.rhet) {
+        if (card.rhet === "ex") s.speech = Math.max(s.speech, 1);
+        else if (card.rhet === "arg" && s.speech >= 1) s.speech = 2;
+        else if (card.rhet === "per" && s.speech === 2) {
+          s.log.push({ text: "Applaus! Je toespraak is af: +1 bij elke groep die je deze beurt toesprak.", tone: "good" });
+          for (const id of s.targeted) shift(s, id, 1, "Applaus");
+          s.speech = 0; s.targeted = [];
+        }
+      }
+      if (e.draw) drawCards(s, e.draw);
+      return s;
+    }
+    case "END_TURN": {
+      if (s.phase !== "play") return prev;
+      s.discard.push(...s.hand); s.hand = [];
+      for (const it of s.intents) {
+        if (it.cancelled) continue;
+        if (it.kind === "speech") shift(s, it.target, -it.amount, `${cap(s.sc.foe)}, ${it.title.toLowerCase()}`);
+        else if (it.kind === "glare") for (const t of it.targets) shift(s, t, -1, `Strenge blik van ${s.sc.foe}`);
+        else if (it.kind === "filibuster") { s.apNext = AP - 1; s.log.push({ text: `${cap(s.sc.foe)} houdt het woord: volgende beurt heb je 1 Auctoritas minder.`, tone: "bad" }); }
+        else if (it.kind === "expose") {
+          const n = Math.floor(s.scandal / 2);
+          s.log.push({ text: `${cap(s.sc.foe)} onthult je praktijken in de wandelgang.`, tone: "bad" });
+          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -n, "Onthulling");
+        }
+      }
+      // De achterbank volgt wie op dat moment wint
+      if (s.groups.some((g) => g.id === "twijfelaars")) {
+        const others = tally(s.groups.filter((g) => g.id !== "twijfelaars"));
+        if (others.you !== others.cato) shift(s, "twijfelaars", others.you > others.cato ? 1 : -1, "De achterbank volgt de winnaar");
+      }
+      if (s.round >= s.rounds) {
+        const t = tally(s.groups);
+        s.result = { ...t, won: t.you > t.cato };
+        s.phase = "end";
+        s.log.push({ text: `${s.result.won ? s.sc.winText : s.sc.loseText}: ${t.you} tegen ${t.cato}.`, tone: s.result.won ? "good" : "bad" });
+        return s;
+      }
+      s.round += 1;
+      s.log.push({ text: `${s.sc.roundNames[s.round - 1]}.`, tone: "note" });
+      startRound(s);
+      return s;
+    }
+  }
+}
+
+export function effectText(c: Card, mode: "zaal" | "gang"): string {
+  const e = mode === "zaal" ? c.zaal : c.gang;
+  const p: string[] = [];
+  if (e.cancel) p.push("Verijdel één plan van je tegenstander");
+  if (e.sway) p.push(`+${e.sway} bij een groep`);
+  if (e.swayAppeal && c.appeal) p.push(`+${e.swayAppeal} bij elke groep met belang ${INTEREST_LABEL[c.appeal]}`);
+  if (e.pledge) p.push(`Toezegging ${e.pledge}`);
+  if (e.draw) p.push(`trek ${e.draw}`);
+  if (e.ap) p.push(`+${e.ap} Auctoritas`);
+  if (e.denarii) p.push(e.denarii > 0 ? `+${e.denarii} denarii` : `kost ${-e.denarii} denarii`);
+  if (e.scandal) p.push(`+${e.scandal} Schandaal`);
+  return p.join(", ");
+}

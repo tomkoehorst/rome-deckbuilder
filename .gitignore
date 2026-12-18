@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-zitting/
+dist-campaign/
+.env*
+*.log
+.DS_Store

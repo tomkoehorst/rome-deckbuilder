@@ -1,0 +1,649 @@
+// Eén leven: de campagne-interface. Een grote 3D-kaart met daarover de HUD, panelen en gebeurtenissen.
+// Confrontaties (senaat, proces, verkiezing) worden met de Zitting-engine uitgespeeld.
+import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CARDS, newGame, reduce, type Action, type State } from "../zitting/logic";
+import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
+import { Session, Tag } from "../zitting/Zitting";
+import {
+  CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
+  actionsFor, ageOf, armyStrength, canProsecute, charDef, deckOf, newWorld, nextOffice, provDef, setCardNamer, wreduce,
+  type ActionDef, type Faction, type World, type WAction,
+} from "./world";
+import { buildEncounter } from "./encounters";
+import { createWorldMap, loadTerrain, type MapMode, type MapState, type WorldMap } from "./worldmap";
+
+setCardNamer((id) => CARDS[id]?.name ?? id);
+
+// ---------- staat ----------
+type Create = { step: number; pro: Pro; lifestyle: string | null };
+export type Saved = { v: 1; stage: "create" | "world"; create: Create; world: World | null; game: State | null; hints: boolean; yearly: string[] | null };
+const fresh = (): Saved => ({ v: 1, stage: "create", create: { step: 0, pro: newPro(), lifestyle: null }, world: null, game: null, hints: true, yearly: null });
+const seed = () => (Math.random() * 2 ** 31) | 0;
+
+type Act =
+  | { t: "PICK"; opt: Option; key: string }
+  | { t: "LIFESTYLE"; id: string }
+  | { t: "FACTION"; factio: number }
+  | { t: "W"; a: WAction }
+  | { t: "G"; a: Action }
+  | { t: "FINISH" }
+  | { t: "YEARLY_OK" }
+  | { t: "BACK" }
+  | { t: "NEW" };
+
+function withEncounter(s: Saved): Saved {
+  const w = s.world;
+  if (w && w.phase === "encounter" && w.encounter && w.encounter.kind !== "battle" && !s.game) {
+    const b = buildEncounter(w, w.encounter);
+    return { ...s, game: newGame(seed(), b.setup), hints: b.hints };
+  }
+  return s;
+}
+
+function cReduce(s: Saved, a: Act): Saved {
+  switch (a.t) {
+    case "PICK": {
+      const pro = applyBonus(s.create.pro, a.opt.bonus);
+      pro.char = a.key === "char" ? a.opt.id : pro.char;
+      pro.choices = { ...pro.choices, [a.key]: a.opt.id };
+      return { ...s, create: { ...s.create, step: s.create.step + 1, pro } };
+    }
+    case "LIFESTYLE": return { ...s, create: { ...s.create, step: s.create.step + 1, lifestyle: a.id } };
+    case "BACK": return { ...s, create: { step: 0, pro: newPro(), lifestyle: null } };
+    case "FACTION": {
+      const c = s.create, pro = c.pro;
+      const name = CHARACTERS.find((x) => x.id === pro.char)!.title;
+      const world = newWorld(seed(), { name, origin: pro.char!, skills: pro.skills, denarii: pro.denarii, lifestyle: c.lifestyle as World["player"]["lifestyle"], factio: a.factio, lean: pro.lean });
+      return { ...s, stage: "world", world };
+    }
+    case "W": {
+      if (!s.world) return s;
+      const w = wreduce(s.world, a.a);
+      let yearly = s.yearly;
+      if (a.a.t === "END_TURN" && w !== s.world) {
+        const k = (w.nseq ?? 0) - (s.world.nseq ?? 0);
+        yearly = k > 0 ? w.news.slice(-k).map((n) => n.text) : null;
+      }
+      return withEncounter({ ...s, world: w, yearly });
+    }
+    case "G": return s.game ? { ...s, game: reduce(s.game, a.a) } : s;
+    case "FINISH": {
+      if (!s.world || !s.game?.result) return s;
+      const g = s.game, r = g.result!;
+      const w = wreduce(s.world, { t: "RESOLVE", r: { won: r.won, scandal: g.scandal, margin: r.you - r.cato } });
+      return withEncounter({ ...s, world: w, game: null, hints: false });
+    }
+    case "YEARLY_OK": return { ...s, yearly: null };
+    case "NEW": return fresh();
+  }
+}
+
+// ---------- kleuren ----------
+const FCOL: Record<Faction, string> = { opt: "#8E7CC3", pop: "#D9826A", mil: "#5E9C8F" };
+const GOLD = "#D4A537";
+function provColor(w: World, id: string): string {
+  const pv = w.provs[id], def = provDef(id);
+  if (pv.owner === "vrij") return "#8F9A7E";
+  if (pv.governor === "player" || w.player.conquests.includes(id)) return GOLD;
+  if (pv.governor && CHARS.some((c) => c.id === pv.governor)) return FCOL[charDef(pv.governor).faction];
+  return def.kind === "italia" ? "#B5524A" : "#CF8A78";
+}
+function mapState(w: World, mode: MapMode): MapState {
+  const p = w.player;
+  const provs = PROVINCES.map((d) => {
+    const pv = w.provs[d.id];
+    const gov = pv.governor === "player" ? p.name.split(" ").slice(-1)[0] : pv.governor ? charDef(pv.governor).short : null;
+    return { id: d.id, owner: pv.owner, color: provColor(w, d.id), label: d.name, sub: pv.owner === "vrij" ? d.enemy : gov ?? undefined };
+  });
+  const markers: MapState["markers"] = [];
+  if (p.alive) markers.push({ id: "player", name: p.name.split(" ").slice(-1)[0], prov: p.loc, color: GOLD, player: true, army: p.office === "proconsul" || p.office === "propraetor", title: p.office ? OFFICE_LABEL[p.office] : undefined });
+  for (const c of CHARS) {
+    const st = w.chars[c.id]; if (!st.alive) continue;
+    markers.push({ id: c.id, name: c.short, prov: st.loc, color: FCOL[c.faction], army: st.office === "proconsul" || st.office === "propraetor", title: st.office ? OFFICE_LABEL[st.office] : undefined });
+  }
+  const sites: MapState["sites"] = [
+    ...w.estates.map((e) => ({ id: `villa:${e}`, kind: "villa" as const, prov: e })),
+    ...w.buildings.map((b) => ({ id: `${b.kind}:${b.prov}`, kind: b.kind, prov: b.prov })),
+  ];
+  return { provs, selected: w.selected, markers, mode, sites, patron: w.patron };
+}
+
+// ---------- munt-portret ----------
+function Coin({ look, faction, size = 44, dead, player }: { look: number; faction: Faction | "player"; size?: number; dead?: boolean; player?: boolean }) {
+  const ring = faction === "player" ? GOLD : FCOL[faction];
+  const jaw = 0.92 + ((look * 37) % 10) / 60, nose = 1 + ((look * 13) % 7) / 25, hair = (look * 7) % 3;
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className={dead ? "opacity-50 grayscale" : ""}>
+      <defs>
+        <radialGradient id={`cg${look}${player ? "p" : ""}`} cx="40%" cy="35%" r="70%">
+          <stop offset="0" stopColor="#F2DFA8" /><stop offset="0.6" stopColor="#C9A660" /><stop offset="1" stopColor="#8E6E36" />
+        </radialGradient>
+      </defs>
+      <circle cx="24" cy="24" r="23" fill={ring} />
+      <circle cx="24" cy="24" r="19.5" fill={`url(#cg${look}${player ? "p" : ""})`} />
+      <circle cx="24" cy="24" r="17.5" fill="none" stroke="#7A5C2A" strokeWidth="0.8" strokeDasharray="1.2 1.6" opacity=".7" />
+      <g transform={`translate(24 25) scale(${jaw} 1) translate(-24 -25)`} fill="#5A4019">
+        <path d={`M30 13c-5-3-12-1-13 6-1 3 0 5 1 7l-2 1c${-2 * nose} 1 -2 2 0 3l2 0-1 2 2 1-1 2c1 2 4 2 6 1l1 5h8l-1-6c3-2 5-6 4-11-1-5-3-9-6-11z`} />
+        {hair === 0 && <path d="M18 17c2-5 9-7 14-3l-1 2c-4-2-9-1-12 2z" fill="#4E3A1A" />}
+        {hair === 1 && <g fill="#4E3A1A">{[0, 1, 2, 3].map((i) => <circle key={i} cx={20 + i * 3} cy={14.5 - (i % 2)} r="1.8" />)}</g>}
+        {hair === 2 && <path d="M19 16c3-3 9-4 13-1" stroke="#4E3A1A" strokeWidth="2.2" fill="none" />}
+        {player && <g fill="#3F6B3A">{[0, 1, 2, 3, 4].map((i) => <ellipse key={i} cx={19 + i * 3.2} cy={14 - Math.sin(i / 1.3) * 1.5} rx="1.8" ry="0.9" transform={`rotate(${-30 + i * 14} ${19 + i * 3.2} 14)`} />)}</g>}
+      </g>
+    </svg>
+  );
+}
+
+// ---------- kaart ----------
+const GL_KEY = "cursus-honorum:webgl";
+const readGl = () => { try { return localStorage.getItem(GL_KEY) === "1"; } catch { return false; } };
+
+function MapView({ w, mode, active, onSelect, flyRef, onBackend, forceWebGL }: {
+  w: World; mode: MapMode; active: boolean; onSelect: (id: string) => void; flyRef: React.MutableRefObject<((id: string) => void) | null>;
+  onBackend: (b: string | null, err?: string) => void; forceWebGL: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement>(null);
+  const map = useRef<WorldMap | null>(null);
+  const sel = useRef(onSelect); sel.current = onSelect;
+  const latest = useRef({ w, mode }); latest.current = { w, mode };
+  const seenNews = useRef(w.news.length);
+  useEffect(() => {
+    let dead = false;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    loadTerrain("terrain.json")
+      .then((t) => createWorldMap(host.current!, overlay.current!, t, PROVINCES, { onSelect: (id) => sel.current(id), reducedMotion: reduced, forceWebGL, info: PROV_INFO }))
+      .then((m) => {
+        if (dead) { m.dispose(); return; }
+        map.current = m; onBackend(m.backend);
+        m.update(mapState(latest.current.w, latest.current.mode));
+        m.flyTo(latest.current.w.player.loc);
+        flyRef.current = (id) => m.flyTo(id);
+      })
+      .catch((e) => onBackend(null, String(e?.message ?? e)));
+    return () => { dead = true; map.current?.dispose(); map.current = null; flyRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forceWebGL]);
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    m.update(mapState(w, mode));
+    for (const n of w.news.slice(seenNews.current)) if (n.prov) m.pulse(n.prov, n.tone === "bad" ? "bad" : "good");
+    seenNews.current = w.news.length;
+  }, [w, mode]);
+  useEffect(() => { map.current?.setActive(active); }, [active]);
+  return (
+    <div className="absolute inset-0">
+      <div ref={host} className="absolute inset-0" />
+      <div ref={overlay} className="wm-overlay pointer-events-none absolute inset-0" />
+    </div>
+  );
+}
+
+// ---------- kleine onderdelen ----------
+function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: string; tone?: string }) {
+  return (
+    <div className={`flex shrink-0 flex-col rounded-xl px-1.5 py-1 leading-tight sm:px-2.5 ${tone ?? ""}`} title={hint}>
+      <span className="text-[10px] font-bold uppercase tracking-wide text-mute sm:text-[11px]">{label}</span>
+      <span className="font-extrabold">{value}</span>
+    </div>
+  );
+}
+
+function Modal({ title, children, wide, label }: { title: string; children: React.ReactNode; wide?: boolean; label?: string }) {
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-40 grid place-items-center bg-scrim p-3" role="dialog" aria-modal="true" aria-label={label ?? title}>
+      <div className={`max-h-[92dvh] w-full overflow-auto rounded-3xl bg-panel p-5 shadow-lift ${wide ? "max-w-3xl" : "max-w-xl"}`}>
+        <h2 className="font-display text-2xl font-bold leading-tight">{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function RelMeter({ rel }: { rel: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`relatie ${rel}`}>
+      {[-3, -2, -1, 0, 1, 2, 3].map((v) => (
+        <i key={v} className={`block h-2 rounded-sm ${v === 0 ? "w-0.5 bg-ink/40" : "w-2.5"} ${v < 0 && rel <= v ? "bg-coral" : v > 0 && rel >= v ? "bg-sage" : v !== 0 ? "bg-stone" : ""}`} />
+      ))}
+    </span>
+  );
+}
+
+// ---------- panelen ----------
+function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void }) {
+  const [open, setOpen] = useState(false);
+  const p = w.player;
+  const noAp = w.actions <= 0 || w.phase !== "turn";
+  const disabled = a.id === "none" || !!a.disabled || noAp;
+  const act = (x: Omit<Extract<WAction, { t: "ACT" }>, "t">) => { setOpen(false); d({ t: "W", a: { t: "ACT", ...x } }); };
+  const options: { key: string; label: string; detail?: string; go: () => void; off?: string }[] | null =
+    a.id === "law" ? LAWS.filter((l) => !p.laws.includes(l.id)).map((l) => ({ key: l.id, label: l.name, detail: `${l.text} (${FACTION_LABEL[l.faction]})`, go: () => act({ id: "law", choice: l.id }) }))
+    : a.id === "prosecute" ? CHARS.filter((c) => canProsecute(w, c.id)).map((c) => ({ key: c.id, label: c.short, detail: `Infamia ${w.chars[c.id].infamia} · macht ${w.chars[c.id].power}`, go: () => act({ id: "prosecute", target: c.id }) }))
+    : a.id === "network" ? CHARS.filter((c) => w.chars[c.id].alive).map((c) => ({ key: c.id, label: c.short, detail: `relatie ${w.chars[c.id].rel > 0 ? "+" : ""}${w.chars[c.id].rel}`, go: () => act({ id: "network", target: c.id }), off: w.chars[c.id].rel >= 3 ? "al je beste vriend" : undefined }))
+    : a.id === "govern" ? [
+      { key: "eerlijk", label: "Eerlijk besturen", detail: "+25 denarii, +1 Faam", go: () => act({ id: "govern", choice: "eerlijk" }) },
+      { key: "uitpersen", label: "Uitpersen", detail: "+70 denarii, +1 Infamia", go: () => act({ id: "govern", choice: "uitpersen" }) }]
+    : null;
+  return (
+    <li className={`rounded-2xl border ${open ? "border-ink" : "border-line"} bg-bg p-3`}>
+      <button className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-not-allowed" disabled={disabled}
+        onClick={() => (options ? setOpen(!open) : act({ id: a.id, target: a.target }))} aria-expanded={options ? open : undefined}>
+        <span>
+          <span className={`block font-bold ${disabled ? "text-mute" : ""}`}>{a.label}</span>
+          <span className="block text-xs text-mute">{a.detail}</span>
+        </span>
+        <span className="shrink-0">
+          {a.disabled ? <Tag tone="bg-stone">{a.disabled}</Tag> : a.id === "none" ? null : noAp ? <Tag tone="bg-stone">Geen acties</Tag> : <Tag tone="bg-butter">{options ? "Kies…" : "1 actie"}</Tag>}
+        </span>
+      </button>
+      {open && options && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {options.map((o) => (
+            <button key={o.key} disabled={!!o.off} onClick={o.go} className="rounded-xl bg-panel p-2 text-left text-sm shadow-soft hover:outline hover:outline-1 hover:outline-ink disabled:opacity-50">
+              <b>{o.label}</b>{o.detail && <span className="block text-xs text-mute">{o.off ?? o.detail}</span>}
+            </button>
+          ))}
+          {!options.length && <p className="text-sm text-mute">Niets te kiezen.</p>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ProvincePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id: string) => void }) {
+  const id = w.selected, def = provDef(id), pv = w.provs[id];
+  const here = CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].loc === id);
+  const acts = actionsFor(w, id);
+  const p = w.player;
+  const gov = pv.governor === "player" ? "Jij" : pv.governor ? charDef(pv.governor).short : null;
+  return (
+    <div>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="font-display text-xl font-bold leading-tight">{def.name}</h3>
+          <p className="text-sm text-mute">
+            {pv.owner === "vrij" ? `Vrij gebied van de ${def.enemy} · kracht ${def.enemyStr}` : def.kind === "italia" ? "Italia, kerngebied van Rome" : "Romeinse provincie"}
+            {gov && ` · gouverneur: ${gov}`}
+          </p>
+        </div>
+        {p.loc !== id && <button className="btn-ghost shrink-0 text-sm" onClick={() => { d({ t: "W", a: { t: "SELECT", prov: p.loc } }); fly(p.loc); }}>Naar jezelf</button>}
+      </div>
+      {(here.length > 0 || p.loc === id) && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {p.loc === id && <Tag tone="bg-butter">Jij{p.office ? `, ${OFFICE_LABEL[p.office]}` : ""}</Tag>}
+          {here.map((c) => <Tag key={c.id} tone="bg-stone">{c.short}{w.chars[c.id].office ? `, ${OFFICE_LABEL[w.chars[c.id].office!]}` : ""}</Tag>)}
+        </div>
+      )}
+      <ul className="mt-3 grid gap-2">
+        {acts.map((a, i) => <ActionButton key={a.id + (a.target ?? "") + i} a={a} w={w} d={d} />)}
+      </ul>
+      {id !== "latium" && p.loc !== id && pv.owner !== "vrij" && <p className="mt-3 text-sm text-mute">Hier kun je alleen netwerken of studeren. Ambten en wetten zijn in Rome; besturen en veldtochten in je eigen provincie.</p>}
+      {pv.owner === "vrij" && <p className="mt-3 text-sm text-mute">Als proconsul van een aangrenzende provincie kun je hier een veldtocht beginnen.</p>}
+    </div>
+  );
+}
+
+function PeoplePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id: string) => void }) {
+  return (
+    <ul className="grid gap-2">
+      {CHARS.map((c) => {
+        const st = w.chars[c.id];
+        return (
+          <li key={c.id} className="flex gap-3 rounded-2xl border border-line bg-bg p-3">
+            <Coin look={c.look} faction={c.faction} dead={!st.alive} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <b>{c.name}</b>
+                <span className="text-xs text-mute">{st.alive ? `${ageOf(c.born, w.year)} jaar` : "†"}</span>
+              </div>
+              <div className="text-xs text-mute">{FACTION_LABEL[c.faction]}{st.office ? ` · ${OFFICE_LABEL[st.office]}` : ""}{st.alive ? ` · ${provDef(st.loc).name}` : ""}</div>
+              {st.alive ? (
+                <>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <RelMeter rel={st.rel} />
+                    <span className="font-bold">{st.rel >= 2 ? "Vriend" : st.rel <= -2 ? "Vijand" : st.rel > 0 ? "Welgezind" : st.rel < 0 ? "Koel" : "Neutraal"}</span>
+                    <span>Macht {st.power}</span>{st.infamia > 0 && <span className="text-down">Infamia {st.infamia}</span>}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">{c.traits.map((t) => <Tag key={t} tone="bg-stone">{t}</Tag>)}
+                    {c.card && <Tag tone={st.rel >= 2 ? "bg-sage" : "bg-powder"}>Kaart: {CARDS[c.card].name}</Tag>}</div>
+                  <button className="mt-1 text-xs font-bold underline" onClick={() => { d({ t: "W", a: { t: "SELECT", prov: st.loc } }); fly(st.loc); }}>Toon op de kaart</button>
+                </>
+              ) : <p className="mt-1 text-xs italic">{st.fate}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function MePanel({ w }: { w: World }) {
+  const p = w.player;
+  const deck = deckOf(w);
+  const off = nextOffice(w);
+  return (
+    <div className="grid gap-3">
+      <div className="flex items-center gap-3">
+        <Coin look={p.origin === "patricier" ? 11 : p.origin === "novus" ? 12 : 13} faction="player" player size={56} />
+        <div>
+          <b className="font-display text-lg">{p.name}</b>
+          <div className="text-sm text-mute">{ageOf(p.born, w.year)} jaar · leefstijl: {LIFESTYLES.find((l) => l.id === p.lifestyle)!.name}{p.spouse ? ` · getrouwd met ${p.spouse}` : ""}</div>
+          <div className="text-sm">Loopbaan: {p.was.length ? p.was.map((o) => OFFICE_LABEL[o]).join(" → ") : "nog geen ambt"}{off ? ` · volgende: ${OFFICE_LABEL[off]} (${FAAM_NEEDED[off]} Faam)` : ""}</div>
+        </div>
+      </div>
+      <section>
+        <h4 className="font-bold">Vaardigheden</h4>
+        <p className="text-xs text-mute">Elk punt is een kaart. Je leefstijl groeit elke 2 jaar vanzelf; met studeren sneller.</p>
+        <ul className="mt-1 grid gap-1 text-sm">
+          {SKILLS.map((sk) => (
+            <li key={sk.id} className="flex items-center justify-between gap-2">
+              <span>{sk.name}{sk.id === p.lifestyle && <span className="ml-1 text-xs text-mute">(leefstijl)</span>}</span>
+              <span className="flex gap-1">{Array.from({ length: SKILL_MAX }, (_, i) => <i key={i} className={`block h-3 w-3 rounded-full border-2 border-ink ${i < p.skills[sk.id] ? "bg-ink" : ""}`} />)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h4 className="font-bold">Je stapel ({deck.length} kaarten)</h4>
+        <div className="mt-1 flex flex-wrap gap-1">{deck.map((id, i) => <Tag key={i} tone={["huwelijk", "fasces", "praetexta"].includes(id) ? "bg-butter" : CHARS.some((c) => c.card === id) && i >= 3 ? "bg-sage" : "bg-stone"}>{CARDS[id].name}</Tag>)}</div>
+        <p className="mt-1 text-xs text-mute">Groen: kaarten van vrienden. Geel: je ambt en je huwelijk.</p>
+      </section>
+      {(p.laws.length > 0 || p.conquests.length > 0 || p.victories > 0) && (
+        <section className="text-sm">
+          {p.laws.length > 0 && <p>Wetten: {p.laws.map((l) => LAWS.find((x) => x.id === l)!.name).join(", ")}</p>}
+          {p.conquests.length > 0 && <p>Veroverd: {p.conquests.map((c) => provDef(c).name).join(", ")}</p>}
+          {p.victories > 0 && <p>Overwinningen: {p.victories} · legerkracht {armyStrength(w)}</p>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ChroniclePanel({ w }: { w: World }) {
+  const list = [...w.news].reverse();
+  return (
+    <ol className="grid gap-1.5 text-sm">
+      {list.map((n, i) => (
+        <li key={i} className={`rounded-xl px-3 py-1.5 ${n.tone === "good" ? "bg-sage/50" : n.tone === "bad" ? "bg-coral/40" : "bg-bg"}`}>
+          <span className="mr-2 text-xs font-bold text-mute">{n.year}</span>{n.text}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// ---------- schermen ----------
+function CreateScreen({ s, d }: { s: Saved; d: (a: Act) => void }) {
+  const c = s.create;
+  const jeugd = STEPS.find((x) => x.id === "jeugd")!;
+  const steps = ["Afkomst", "Opleiding", "Leefstijl", "Partij"];
+  let body: React.ReactNode;
+  const Opt = ({ title, text, tags, onClick }: { title: string; text: string; tags?: string[]; onClick: () => void }) => (
+    <button onClick={onClick} className="rounded-2xl border border-line bg-panel/95 p-4 text-left shadow-soft backdrop-blur transition hover:-translate-y-0.5 hover:border-ink hover:shadow-lift">
+      <div className="font-display text-lg font-bold leading-tight">{title}</div>
+      <p className="mt-1 text-sm">{text}</p>
+      {tags && <div className="mt-2 flex flex-wrap gap-1">{tags.map((t) => <Tag key={t} tone="bg-sage">{t}</Tag>)}</div>}
+    </button>
+  );
+  if (c.step === 0) body = (
+    <>
+      <h2 className="font-display text-2xl font-bold">Wie ben je?</h2>
+      <p>Rome, 75 v.Chr. Je bent 25 en droomt van het consulaat. Kies je afkomst.</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">{CHARACTERS.map((o) => <Opt key={o.id} title={o.title} text={o.text} tags={[...bonusText(o.bonus), ...(o.flavor ? [o.flavor] : [])]} onClick={() => d({ t: "PICK", opt: o, key: "char" })} />)}</div>
+    </>
+  );
+  else if (c.step === 1) body = (
+    <>
+      <h2 className="font-display text-2xl font-bold">{jeugd.title}</h2>
+      <p>{jeugd.text}</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">{jeugd.options.map((o) => <Opt key={o.id} title={o.title} text={o.text} tags={bonusText(o.bonus)} onClick={() => d({ t: "PICK", opt: o, key: "jeugd" })} />)}</div>
+    </>
+  );
+  else if (c.step === 2) body = (
+    <>
+      <h2 className="font-display text-2xl font-bold">Je leefstijl</h2>
+      <p>Waar besteed je je vrije tijd aan? Deze vaardigheid groeit elke twee jaar vanzelf, en je kunt er extra op studeren. Elk punt is een kaart.</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">{LIFESTYLES.map((l) => <Opt key={l.id} title={l.name} text={l.text} tags={[`Groeit: ${SKILLS.find((x) => x.id === l.id)!.name}`]} onClick={() => d({ t: "LIFESTYLE", id: l.id })} />)}</div>
+    </>
+  );
+  else body = (
+    <>
+      <h2 className="font-display text-2xl font-bold">Optimaten of populares?</h2>
+      <p>De senaat is verdeeld. De optimaten verdedigen het gezag van de oude families; de populares zoeken steun bij het volk. Je kunt later nog draaien.</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Opt title="Optimaten" text="Cato en Cicero zijn je natuurlijke bondgenoten. Caesar en Clodius wantrouwen je." onClick={() => d({ t: "FACTION", factio: -1 })} />
+        <Opt title="Populares" text="Caesar en Clodius zien je als een van hen. Cato vindt je gevaarlijk." onClick={() => d({ t: "FACTION", factio: 1 })} />
+        <Opt title="Niemands man" text="Je houdt alle deuren open. Niemand vertrouwt je echt, niemand haat je." onClick={() => d({ t: "FACTION", factio: 0 })} />
+      </div>
+    </>
+  );
+  const p = c.pro;
+  return (
+    <div className="relative z-10 mx-auto max-w-5xl px-4 py-6">
+      <header className="rounded-3xl bg-panel/90 p-4 shadow-soft backdrop-blur">
+        <h1 className="font-display text-3xl font-bold">Cursus Honorum · Eén leven</h1>
+        <p className="text-mute">Van jonge Romein tot de crisis van 49 v.Chr. De geschiedenis ligt open: Pompeius, Crassus, Caesar en Cato leven hun eigen leven.</p>
+        <ol className="mt-2 flex flex-wrap gap-1 text-xs font-bold">
+          {steps.map((l, i) => <li key={l} className={`rounded-full px-2 py-1 ${i < c.step ? "bg-sage" : i === c.step ? "bg-butter outline outline-1 outline-ink" : "bg-stone text-mute"}`}>{l}</li>)}
+        </ol>
+      </header>
+      <main className="mt-4 rounded-3xl bg-panel/80 p-4 shadow-soft backdrop-blur">{body}</main>
+      {c.step > 0 && (
+        <aside className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-panel/90 p-3 text-sm shadow-soft backdrop-blur">
+          <b>{CHARACTERS.find((x) => x.id === p.char)?.title}</b>
+          {SKILLS.filter((sk) => p.skills[sk.id] > 0).map((sk) => <Tag key={sk.id} tone="bg-stone">{sk.name} {p.skills[sk.id]}</Tag>)}
+          <span>{p.denarii} denarii</span>
+          <button className="ml-auto text-xs font-bold underline" onClick={() => d({ t: "BACK" })}>Opnieuw kiezen</button>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+type Tab = "prov" | "people" | "me" | "news";
+
+type MapCtl = { mode: MapMode; setMode: (m: MapMode) => void; backend: string | null; err: string | null; fly: (id: string) => void; tab: Tab; setTab: (t: Tab) => void };
+
+function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act) => void; forceWebGL: boolean; toggleGl: () => void; ctl: MapCtl }) {
+  const w = s.world!;
+  const p = w.player;
+  const { tab, setTab, mode, setMode, backend, err, fly } = ctl;
+  const inSession = !!s.game;
+  useEffect(() => { if (w.phase === "province") setTab("prov"); }, [w.phase, setTab]);
+  const ev = w.event;
+  const showYearly = !!s.yearly?.length && !inSession && w.phase !== "end";
+  const off = nextOffice(w);
+  const need = off ? FAAM_NEEDED[off] : null;
+
+  if (inSession && s.game) {
+    return (
+      <>
+        <Session key={s.game.seed} s={s.game} dispatch={(a) => d({ t: "G", a })} hints={s.hints}
+          title={s.game.sc.title}
+          end={<button className="btn" onClick={() => d({ t: "FINISH" })}>Terug naar de kaart</button>} />
+      </>
+    );
+  }
+
+  return (
+    <div className="pointer-events-none relative z-10 lg:fixed lg:inset-0">
+      <div className="pointer-events-none relative h-[58dvh] min-h-[340px] overflow-hidden lg:absolute lg:inset-0 lg:h-auto">
+        {!backend && !err && <p className="absolute inset-0 grid place-items-center text-sm font-bold">De kaart van de wereld wordt getekend…</p>}
+        {err && <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm">De 3D-kaart kon niet laden ({err}). Kies provincies in het paneel.</p>}
+        {/* HUD */}
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-2">
+          <div className="pointer-events-auto flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-2xl bg-panel/95 p-1 shadow-lift backdrop-blur sm:gap-1 sm:p-1.5">
+            <div className="shrink-0 px-1.5 leading-tight sm:px-2">
+              <div className="font-display text-lg font-bold">{w.year} v.Chr.</div>
+              <div className="text-[11px] font-bold text-mute">Jaar {Math.min(w.turn, TURNS)} van {TURNS} · {ageOf(p.born, w.year)} jaar</div>
+            </div>
+            <Stat label="Ambt" value={p.office ? OFFICE_LABEL[p.office] : "Burger"} />
+            <Stat label="Denarii" value={p.denarii} tone={p.denarii < 0 ? "bg-coral/50" : ""} />
+            <Stat label="Faam" value={<>{p.faam}{need != null && p.faam < need && <span className="text-xs text-mute">/{need}</span>}</>} hint="Nodig voor ambten" />
+            <Stat label="Infamia" value={p.infamia} tone={p.infamia >= 3 ? "bg-coral/50" : ""} hint="Vanaf 3 kunnen vijanden je aanklagen" />
+            <Stat label="Spanning" value={<span className="flex gap-0.5 pt-1">{Array.from({ length: 5 }, (_, i) => <i key={i} className={`block h-2.5 w-2.5 rounded-full ${i < w.tension ? "bg-down" : "bg-stone"}`} />)}</span>} hint="Hoe dicht de Republiek bij een burgeroorlog is" />
+          </div>
+          <div className="pointer-events-auto ml-auto flex items-center gap-2 rounded-2xl bg-panel/95 p-1.5 shadow-lift backdrop-blur">
+            <span className="flex gap-1 px-1" aria-label={`${w.actions} acties over`}>
+              {[0, 1].map((i) => <i key={i} className={`block h-4 w-4 rotate-45 rounded-sm border-2 border-ink ${i < w.actions ? "bg-butter" : ""}`} />)}
+            </span>
+            <button className="btn min-h-[40px] px-4" disabled={w.phase !== "turn"} onClick={() => d({ t: "W", a: { t: "END_TURN" } })}>
+              {w.turn >= TURNS ? "Naar 49 v.Chr." : "Einde jaar"}
+            </button>
+          </div>
+        </div>
+        <div className="pointer-events-auto absolute bottom-2 left-2 flex flex-wrap items-center gap-2">
+          <div className="flex rounded-full bg-panel/95 p-0.5 text-xs font-bold shadow-soft" role="group" aria-label="Kaartmodus">
+            {(["politiek", "terrein"] as MapMode[]).map((m) => (
+              <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-full px-3 py-1.5 capitalize ${mode === m ? "bg-ink text-bg" : ""}`}>{m}</button>
+            ))}
+          </div>
+          <button className="rounded-full bg-panel/95 px-3 py-1.5 text-xs font-bold shadow-soft" onClick={toggleGl}>{forceWebGL ? "Probeer WebGPU" : "Kaart leeg? WebGL"}</button>
+          {backend && <span className="rounded-full bg-black/45 px-2 py-1 text-[11px] text-white">{backend} · slepen, draaien, zoomen</span>}
+        </div>
+        {mode === "politiek" && (
+          <div className="absolute bottom-2 right-2 hidden flex-wrap gap-x-3 gap-y-1 rounded-2xl bg-panel/90 px-3 py-2 text-[11px] font-bold shadow-soft lg:hidden xl:flex xl:max-w-[340px]" style={{ right: "calc(400px + 1rem)" }}>
+            {[[GOLD, "Jij"], [FCOL.opt, "Optimaten"], [FCOL.pop, "Populares"], [FCOL.mil, "Generaals"], ["#B5524A", "Italia"], ["#CF8A78", "Provincie"], ["#8F9A7E", "Vrij gebied"]].map(([c, l]) => (
+              <span key={l} className="flex items-center gap-1"><i className="block h-3 w-3 rounded-sm" style={{ background: c }} />{l}</span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Paneel */}
+      <aside className="pointer-events-auto relative z-10 bg-bg p-3 lg:absolute lg:bottom-3 lg:right-3 lg:top-[84px] lg:flex lg:w-[400px] lg:flex-col lg:rounded-3xl lg:bg-panel/95 lg:p-0 lg:shadow-lift lg:backdrop-blur">
+        <nav className="flex gap-1 rounded-2xl bg-panel p-1 shadow-soft lg:m-3 lg:mb-0 lg:bg-bg lg:shadow-none" role="tablist">
+          {([["prov", "Provincie"], ["people", "Personages"], ["me", "Jij"], ["news", "Kroniek"]] as [Tab, string][]).map(([id, l]) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex-1 rounded-xl px-2 py-2 text-sm font-bold ${tab === id ? "bg-ink text-bg" : ""}`}>{l}</button>
+          ))}
+        </nav>
+        <div className="mt-3 rounded-2xl bg-panel p-3 shadow-soft lg:mt-0 lg:flex-1 lg:overflow-auto lg:rounded-none lg:bg-transparent lg:shadow-none">
+          {tab === "prov" && <ProvincePanel w={w} d={d} fly={fly} />}
+          {tab === "people" && <PeoplePanel w={w} d={d} fly={fly} />}
+          {tab === "me" && <MePanel w={w} />}
+          {tab === "news" && <ChroniclePanel w={w} />}
+        </div>
+      </aside>
+
+      {/* Gebeurtenissen en uitkomsten */}
+      {showYearly && (
+        <Modal title={`${w.year} v.Chr.`} label="Wat er gebeurde">
+          <p className="text-sm text-mute">Drie jaar gaan voorbij. Ondertussen in de Republiek:</p>
+          <ul className="mt-2 grid gap-1.5 text-sm">{s.yearly!.filter((t) => !/^\d+ v\.Chr\.$/.test(t)).map((t, i) => <li key={i} className="rounded-xl bg-bg px-3 py-1.5">{t}</li>)}</ul>
+          <button className="btn mt-4" onClick={() => d({ t: "YEARLY_OK" })} autoFocus>Verder</button>
+        </Modal>
+      )}
+      {!showYearly && w.phase === "event" && ev && (
+        <Modal title={ev.title} wide>
+          <div className="mt-2 flex gap-4">
+            {ev.who && CHARS.some((c) => c.id === ev.who) && <div className="hidden shrink-0 sm:block"><Coin look={charDef(ev.who).look} faction={charDef(ev.who).faction} size={88} /></div>}
+            <p className="font-semibold">{ev.text}</p>
+          </div>
+          <div className="mt-4 grid gap-2 md:grid-cols-2">
+            {ev.choices.map((c) => (
+              <button key={c.id} disabled={!!c.disabled} onClick={() => d({ t: "W", a: { t: "EVENT", choice: c.id } })}
+                className="rounded-2xl border border-line bg-bg p-3 text-left transition hover:-translate-y-0.5 hover:border-ink hover:shadow-soft disabled:opacity-50">
+                <b className="block">{c.label}</b><span className="text-sm text-mute">{c.disabled ?? c.detail}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {!showYearly && w.phase === "province" && (
+        <Modal title="Kies je provincie" wide>
+          <p className="mt-1 text-sm">Na je ambt in Rome bestuur je een jaar een provincie{w.flags.proFromConsul ? " als proconsul, met legioenen. Vanuit een grensprovincie kun je veroveren." : " als propraetor."}</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {GOVERNABLE.filter((id) => w.provs[id].owner === "rome").concat(p.conquests.filter((c) => !GOVERNABLE.includes(c))).map((id) => {
+              const pv = w.provs[id], def = provDef(id), taken = pv.governor && pv.governor !== "player" ? charDef(pv.governor).short : null;
+              const borders = (def.borders ?? []).filter((b) => w.provs[b].owner === "vrij").map((b) => provDef(b).enemy);
+              return (
+                <button key={id} disabled={!!taken} onMouseEnter={() => fly(id)} onFocus={() => fly(id)} onClick={() => d({ t: "W", a: { t: "CHOOSE_PROVINCE", prov: id } })}
+                  className="rounded-2xl border border-line bg-bg p-3 text-left hover:border-ink disabled:opacity-50">
+                  <b>{def.name}</b>
+                  <span className="block text-xs text-mute">{taken ? `Bezet door ${taken}` : borders.length ? `Grenst aan ${borders.join(" en ")}` : "Rustig: veilig geld verdienen"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+      {!showYearly && w.phase === "encounter" && w.encounter?.kind === "battle" && (() => {
+        const e = w.encounter;
+        return (
+          <Modal title={`Slag tegen de ${e.enemy}`} wide>
+            <p className="mt-1">Je legioenen staan tegenover de {e.enemy} in {provDef(e.prov).name}.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-2xl bg-butter p-3"><div className="text-xs font-bold uppercase text-mute">Jouw leger</div><div className="font-display text-3xl font-bold">{armyStrength(w)}</div><div className="text-xs">3 + Krijgsdienst {p.skills.krijg}{p.office === "proconsul" ? " + proconsul 2" : ""}</div></div>
+              <div className="rounded-2xl bg-coral/60 p-3"><div className="text-xs font-bold uppercase text-mute">Vijand</div><div className="font-display text-3xl font-bold">{e.str}</div><div className="text-xs">plus het geluk van de dag</div></div>
+            </div>
+            <div className="mt-3 grid gap-2 md:grid-cols-3">
+              {TACTICS.map((t) => (
+                <button key={t.id} onClick={() => d({ t: "W", a: { t: "BATTLE", tactic: t.id } })} className="rounded-2xl border border-line bg-bg p-3 text-left hover:border-ink hover:shadow-soft">
+                  <b className="block">{t.label}</b><span className="text-sm text-mute">{t.detail}</span>
+                </button>
+              ))}
+            </div>
+          </Modal>
+        );
+      })()}
+      {!showYearly && w.phase === "turn" && w.lastResult && (
+        <Modal title={w.lastResult.title}>
+          <ul className="mt-2 grid gap-1.5">{w.lastResult.lines.map((l, i) => <li key={i} className={`rounded-xl px-3 py-1.5 text-sm ${w.lastResult!.good ? "bg-sage/60" : "bg-coral/40"}`}>{l}</li>)}</ul>
+          <button className="btn mt-4" autoFocus onClick={() => d({ t: "W", a: { t: "DISMISS" } })}>Verder</button>
+        </Modal>
+      )}
+      {w.phase === "end" && w.ending && (
+        <Modal title={w.ending.title} wide>
+          <p className="mt-2">{w.ending.text}</p>
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            <Tag tone="bg-butter">Score {w.ending.score}</Tag>
+            <Tag tone="bg-stone">Loopbaan: {p.was.length ? p.was.map((o) => OFFICE_LABEL[o]).join(" → ") : "geen ambt"}</Tag>
+            {p.laws.length > 0 && <Tag tone="bg-stone">{p.laws.length} wetten</Tag>}
+            {p.conquests.length > 0 && <Tag tone="bg-stone">{p.conquests.length} veroveringen</Tag>}
+          </div>
+          {w.lastResult && <ul className="mt-3 grid gap-1 text-sm">{w.lastResult.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button className="btn" onClick={() => d({ t: "NEW" })}>Een nieuw leven</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export default function Campaign({ initial, onState }: { initial: Saved | null; onState: (s: Saved) => void }) {
+  const [s, d] = useReducer(cReduce, null, () => (initial?.v === 1 ? initial : fresh()));
+  const [gl, setGl] = useState(readGl);
+  useEffect(() => onState(s), [s, onState]);
+  const inGame = !!s.game;
+  useEffect(() => { window.scrollTo(0, 0); }, [s.stage, inGame, s.create.step]);
+  const toggleGl = () => setGl((v) => { try { localStorage.setItem(GL_KEY, v ? "0" : "1"); } catch { /* geen opslag */ } return !v; });
+  const bgWorld = useMemo(() => {
+    const w = newWorld(7, { name: "Gaius Romanus", origin: "novus", skills: { spreken: 0, recht: 0, handel: 0, krijg: 0, faam: 0, sluw: 0 }, denarii: 0, lifestyle: "spreken", factio: 0, lean: {} });
+    w.player.alive = false;
+    return w;
+  }, []);
+  const [mode, setMode] = useState<MapMode>("politiek");
+  const [backend, setBackend] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("prov");
+  const flyRef = useRef<((id: string) => void) | null>(null);
+  const fly = useMemo(() => (id: string) => flyRef.current?.(id), []);
+  const create = s.stage === "create";
+  const mapW = s.world ?? bgWorld;
+  // Bij het begin van een leven vliegt de camera naar Rome
+  const prevStage = useRef(s.stage);
+  useEffect(() => { if (prevStage.current !== s.stage && s.world) fly(s.world.player.loc); prevStage.current = s.stage; }, [s.stage, s.world, fly]);
+  const select = (id: string) => { if (create) return; d({ t: "W", a: { t: "SELECT", prov: id } }); setTab("prov"); };
+  const ctl: MapCtl = { mode, setMode, backend, err, fly, tab, setTab };
+  return (
+    <>
+      <div className={`fixed inset-x-0 top-0 bg-[#E8DCC4] ${create ? "bottom-0" : "h-[58dvh] min-h-[340px] lg:bottom-0 lg:h-auto"} ${inGame ? "invisible" : ""}`}
+        aria-hidden={create ? "true" : undefined} ref={(el) => { if (el) { if (create) el.setAttribute("inert", ""); else el.removeAttribute("inert"); } }}>
+        <MapView w={mapW} mode={create ? "terrein" : mode} active={!inGame} onSelect={select} flyRef={flyRef} forceWebGL={gl}
+          onBackend={(b, e) => { setBackend(b); setErr(e ?? null); }} />
+        {create && <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/30 via-transparent to-bg/40" />}
+      </div>
+      {create ? <CreateScreen s={s} d={d} /> : <WorldScreen s={s} d={d} forceWebGL={gl} toggleGl={toggleGl} ctl={ctl} />}
+    </>
+  );
+}

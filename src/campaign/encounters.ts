@@ -1,0 +1,121 @@
+// Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
+import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
+import { trialSetup } from "../zitting/proloog";
+import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, friendIds, enemyIds, type Encounter, type World } from "./world";
+
+const foeTitle = (id: string) => {
+  const f = charDef(id).faction;
+  return f === "opt" ? "Toespraak over de voorouders" : f === "pop" ? "Beroep op het volk" : "Herinnering aan zijn overwinningen";
+};
+const clampL = (n: number) => Math.max(-5, Math.min(5, n));
+
+function mod(groups: Group[], m: Record<string, number>) {
+  for (const g of groups) if (m[g.id]) g.lean = clampL(g.lean + m[g.id]);
+}
+
+function friendLean(w: World, groups: Group[]) {
+  for (const f of friendIds(w)) { const g = charDef(f).group; if (g) mod(groups, { [g]: 2 }); }
+  for (const f of enemyIds(w)) { const g = charDef(f).group; if (g) mod(groups, { [g]: -1 }); }
+}
+
+export type Built = { setup: Setup; hints: boolean };
+
+export function buildEncounter(w: World, e: Encounter): Built {
+  const p = w.player;
+  const deck = deckOf(w);
+  const scandal = p.infamia >= 4 ? 1 : 0;
+  if (e.kind === "trial" && e.role === "tutorial") {
+    const s = trialSetup();
+    s.deck = [...s.deck];
+    return { setup: s, hints: true };
+  }
+  if (e.kind === "senate") {
+    const law = LAWS.find((l) => l.id === e.law);
+    const name = law?.name ?? (e.law === "gabinia" ? "Lex Gabinia" : "Senatus consultum ultimum");
+    const text = law?.text ?? (e.law === "gabinia" ? "Een groot commando tegen de piraten voor Pompeius." : `${charDef(e.foe).short} tot vijand van de staat verklaren.`);
+    const groups = START_GROUPS.map((g) => ({ ...g }));
+    // jouw positie tussen optimaten en populares
+    mod(groups, { adel: p.factio <= -2 ? 1 : p.factio >= 2 ? -1 : 0, jongeren: p.factio >= 2 ? 1 : 0, ridders: p.faam >= 8 ? 1 : 0 });
+    if (law) mod(groups, law.lean);
+    if (e.law === "gabinia") mod(groups, { pompeianen: 3, adel: -1 });
+    if (e.law === "scu") { mod(groups, { adel: 3 }); const g = charDef(e.foe).group; if (g) mod(groups, { [g]: -2 }); }
+    if (w.flags.triumviraat) mod(groups, { pompeianen: 1, ridders: 1, adel: -1 });
+    friendLean(w, groups);
+    const fg = charDef(e.foe).group; if (fg && e.law !== "scu") mod(groups, { [fg]: -1 });
+    const finale = e.law === "scu";
+    const sc: Scenario = {
+      id: "senaat", title: name, place: `Curia Hostilia, ${w.year} v.Chr. · ${text}`,
+      intro: `${w.year} v.Chr. ${text} ${charDef(e.foe).short} leidt het verzet.`,
+      foe: charDef(e.foe).short, foeFull: charDef(e.foe).name, foeTitle: foeTitle(e.foe),
+      rounds: 5, roundNames: ["Ochtend", "Voormiddag", "Middag", "Namiddag", "Zonsondergang"],
+      groups, power: finale ? { speech: 4, final: 6, second: 3, secondFrom: 2, glare: 3, filibuster: true } : { speech: 4, final: 5, second: 3, secondFrom: 2, glare: 3, filibuster: true },
+      yes: "Voor", no: "Tegen", winText: `${name} is aangenomen`, loseText: `${name} is verworpen`, venue: "curia",
+      winNote: "De zaal is gevolgd. Je naam groeit in de senaat.", loseNote: "De zaal koos tegen je. Op de kaart ga je verder, met een nederlaag op je naam.",
+    };
+    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: true }, hints: false };
+  }
+  if (e.kind === "trial") {
+    const groups = TRIAL.groups.map((g) => ({ ...g, lean: 0 }));
+    const who = charDef(e.who);
+    let sc: Scenario;
+    const pw: Power = { speech: 4, final: 5, second: 2, secondFrom: 2, glare: 2, filibuster: false };
+    if (e.role === "prosecute") {
+      const inf = w.chars[e.who].infamia;
+      mod(groups, { senatoren: Math.floor(inf / 2) - (w.chars[e.who].power >= 6 ? 1 : 0), jridders: inf >= 3 ? 1 : 0, aerarii: Math.floor(inf / 3) });
+      friendLean(w, groups);
+      sc = { ...TRIAL, id: "proces", title: `Aanklacht tegen ${who.short}`, place: `Forum Romanum, ${w.year} v.Chr. · Jij klaagt ${who.short} aan wegens corruptie`,
+        intro: `${w.year} v.Chr. Jij klaagt ${who.name} aan. Hij verdedigt zich zelf, met al zijn welsprekendheid.`,
+        foe: who.short, foeFull: `${who.name} (verdediging)`, foeTitle: "Verdedigingsrede", groups, power: pw,
+        yes: "Schuldig", no: "Vrijspraak", winText: `${who.short} is schuldig bevonden`, loseText: `${who.short} is vrijgesproken`,
+        winNote: `${who.short} gaat in ballingschap. Een machtige rivaal minder.`, loseNote: `${who.short} loopt vrij rond en vergeet dit niet.` };
+    } else {
+      mod(groups, { senatoren: -Math.floor(p.infamia / 2) + (p.factio <= -1 ? 1 : 0), jridders: p.denarii >= 60 ? 1 : 0, aerarii: p.faam >= 5 ? 1 : -1 });
+      sc = { ...TRIAL, id: "proces", title: "Je verdediging", place: `Forum Romanum, ${w.year} v.Chr. · ${who.short} klaagt jou aan`,
+        intro: `${w.year} v.Chr. ${who.name} klaagt je aan. Je hele loopbaan staat op het spel.`,
+        foe: who.short, foeFull: `${who.name} (aanklager)`, foeTitle: "Aanklacht", groups, power: pw,
+        yes: "Vrijspraak", no: "Schuldig", winText: "Je bent vrijgesproken", loseText: "Je bent veroordeeld",
+        winNote: "Je naam is gezuiverd, voorlopig.", loseNote: "Een veroordeling kost je faam en geld. Je loopbaan wankelt." };
+    }
+    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false }, hints: false };
+  }
+  if (e.kind === "battle") throw new Error("Een veldslag is geen zitting");
+  // verkiezing
+  const foe = charDef(e.foe);
+  const fp = w.chars[e.foe].power;
+  const base = Math.max(-2, Math.min(2, Math.round((p.faam - fp) / 3)));
+  const groups: Group[] = [
+    { id: "klasse1", name: "Eerste klasse", who: "De rijkste burgers stemmen als eerste, en wegen het zwaarst", votes: 30, interest: "geld", lean: base, pledge: 0 },
+    { id: "eqcent", name: "Ridder-centuriën", who: "Ridders te paard, trots op hun stand", votes: 18, interest: "eer", lean: base, pledge: 0 },
+    { id: "midden", name: "Middenklassen", who: "Boeren en ambachtslieden met een eigen huis", votes: 25, interest: "traditie", lean: base, pledge: 0 },
+    { id: "platteland", name: "Plattelandstribus", who: "Veteranen en boeren die voor de stemming naar Rome reizen", votes: 15, interest: "veiligheid", lean: base, pledge: 0 },
+    { id: "twijfelaars", name: "Stadsvolk", who: "Het volk van de Subura: stemt met wie wint", votes: 12, interest: null, lean: 0, pledge: 0 },
+  ];
+  mod(groups, { klasse1: p.factio <= -1 ? 1 : 0, twijfelaars: p.factio >= 1 ? 1 : 0, platteland: p.victories ? 1 : 0 });
+  const fr = friendIds(w);
+  if (fr.includes("crassus")) mod(groups, { klasse1: 1 });
+  if (fr.includes("pompeius")) mod(groups, { platteland: 2 });
+  if (fr.includes("caesar") || fr.includes("clodius")) mod(groups, { twijfelaars: 1 });
+  if (fr.includes("cato") || fr.includes("cicero")) mod(groups, { midden: 1 });
+  // Wat je op de kaart hebt opgebouwd: landgoederen, cliëntsteden en schenkingen
+  const it = (id: string) => provDef(id).kind === "italia";
+  mod(groups, {
+    platteland: Math.min(2, w.estates.filter(it).length),
+    midden: Math.min(2, w.patron.filter(it).length),
+    eqcent: Math.min(1, w.patron.filter((x) => !it(x)).length),
+    twijfelaars: w.buildings.some((b) => b.kind === "theater") ? 1 : 0,
+    klasse1: w.buildings.length >= 3 ? 1 : 0,
+  });
+  const sc: Scenario = {
+    id: "verkiezing", title: `Verkiezing: ${OFFICE_LABEL[e.office]}`, place: `Campus Martius, ${w.year} v.Chr. · Jij tegen ${foe.short}`,
+    intro: `${w.year} v.Chr. De comitia komen bijeen op het Campus Martius. ${foe.name} is je tegenkandidaat.`,
+    foe: foe.short, foeFull: foe.name, foeTitle: "Campagnetoespraak",
+    rounds: 4, roundNames: ["Ochtend", "Middag", "Namiddag", "Stemming"], groups,
+    power: { speech: 4, final: 5, second: 3, secondFrom: 2, glare: 2, filibuster: false },
+    yes: "Voor jou", no: `Voor ${foe.short}`, winText: `Je bent gekozen tot ${OFFICE_LABEL[e.office]}`, loseText: `${foe.short} wint de verkiezing`, venue: "forum",
+    winNote: "Het volk heeft gesproken. Je ambt begint volgend jaar.", loseNote: "Over een jaar mag je het opnieuw proberen.",
+  };
+  return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false }, hints: false };
+}
+
+export const PREP = PREP_POOL;
+export { CHARS };

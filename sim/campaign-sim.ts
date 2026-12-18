@@ -1,0 +1,81 @@
+import { newWorld, wreduce, actionsFor, LAWS, CHARS, TACTICS, type World } from "../src/campaign/world";
+import { buildEncounter } from "../src/campaign/encounters";
+import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
+
+const f = (l: number) => (l >= 2 ? 1 : l === 1 ? 0.65 : l === 0 ? 0 : l === -1 ? -0.65 : -1);
+function value(s: State) { let v = 0; for (const g of s.groups) v += g.votes * (f(g.lean) + Math.min(g.pledge, 3) * 0.08); return v - s.scandal * 20 + s.speech * 6; }
+function moves(s: State) {
+  const out: any[] = [];
+  for (const h of s.hand) { const c = CARDS[h.id];
+    for (const mode of ["zaal", "gang"] as const) { if (canPlay(s, c, mode)) continue; const n = needsTarget(c, mode);
+      if (n === "group") for (const g of s.groups) out.push({ type: "PLAY", uid: h.uid, mode, target: g.id });
+      else if (n === "intent") s.intents.forEach((it, i) => { if (!it.cancelled && it.kind !== "expose") out.push({ type: "PLAY", uid: h.uid, mode, intent: i }); });
+      else out.push({ type: "PLAY", uid: h.uid, mode }); } }
+  return out;
+}
+function playZitting(st: State, _r: () => number): State {
+  let s = st;
+  if (s.phase === "prep") { for (const id of s.prepOffer.slice(0, 2)) s = reduce(s, { type: "PREP_PICK", id }); s = reduce(s, { type: "BEGIN" }); }
+  while (s.phase === "play") {
+    for (let g = 0; g < 20; g++) {
+      let best: any = null, bv = value(reduce(s, { type: "END_TURN" })) + s.ap * 3;
+      for (const m of moves(s)) { const n = reduce(s, m); if (n === s) continue; const v = value(reduce(n, { type: "END_TURN" })) + n.ap * 3; if (v > bv) { bv = v; best = m; } }
+      if (!best) break; s = reduce(s, best);
+    }
+    s = reduce(s, { type: "END_TURN" });
+  }
+  return s;
+}
+
+const stats: Record<string, number> = {};
+let enc = 0, wins = 0;
+const N = 80;
+for (let i = 0; i < N; i++) {
+  let seed = i * 977 + 5;
+  const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  let w: World = newWorld(i + 1, { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 0, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 50, lifestyle: (["spreken", "krijg", "recht"] as const)[i % 3], factio: [-1, 0, 1][i % 3], lean: {} });
+  let guard = 0;
+  while (w.phase !== "end" && guard++ < 400) {
+    if (w.lastResult) w = wreduce(w, { t: "DISMISS" });
+    if (w.phase === "event") { const ch = w.event!.choices.filter((c) => !c.disabled); w = wreduce(w, { t: "EVENT", choice: ch[Math.floor(r() * ch.length)].id }); continue; }
+    if (w.phase === "province") { w = wreduce(w, { t: "CHOOSE_PROVINCE", prov: ["transalpina", "illyricum", "macedonia", "sicilia"][Math.floor(r() * 4)] }); continue; }
+    if (w.phase === "encounter") {
+      const e = w.encounter!;
+      if (e.kind === "battle") { w = wreduce(w, { t: "BATTLE", tactic: TACTICS[Math.floor(r() * 3)].id }); continue; }
+      const b = buildEncounter(w, e);
+      const z = playZitting(newGame(i * 31 + guard, b.setup), r);
+      enc++; if (z.result!.won) wins++;
+      stats[e.kind + ":" + (z.result!.won ? "w" : "l")] = (stats[e.kind + ":" + (z.result!.won ? "w" : "l")] ?? 0) + 1;
+      w = wreduce(w, { t: "RESOLVE", r: { won: z.result!.won, scandal: z.scandal, margin: z.result!.you - z.result!.cato } });
+      continue;
+    }
+    if (w.phase === "turn") {
+      if (w.actions <= 0) { w = wreduce(w, { t: "END_TURN" }); continue; }
+      const prov = w.player.loc;
+      const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none");
+      const pri = ["election", "law", "campaign", "govern", "prosecute", "marry", "estate", "patron", "study", "build", "network", "games", "bandits", "travel"];
+      acts.sort((a, b) => pri.indexOf(a.id) - pri.indexOf(b.id));
+      // terug naar Rome als daar iets te doen is
+      const away = prov !== "latium" && acts.find((a) => a.id === "travel" && a.target === "latium");
+      const a = away && !acts.some((x) => ["govern", "campaign", "estate", "patron"].includes(x.id)) ? away : acts.filter((x) => x.id !== "travel" || (w.player.denarii >= 90 && !w.estates.includes("campania")))[0];
+      if (!a) { w = wreduce(w, { t: "END_TURN" }); continue; }
+      const target = a.id === "network" ? CHARS.filter((c) => w.chars[c.id].alive).sort((x, y) => w.chars[y.id].rel - w.chars[x.id].rel)[0]?.id : a.target;
+      const choice = a.id === "law" ? LAWS.find((l) => !w.player.laws.includes(l.id))?.id : a.id === "marry" ? "ridder" : a.id === "build" ? "tempel" : a.id === "athens" ? "spreken" : undefined;
+      const n = wreduce(w, { t: "ACT", id: a.id, target, choice });
+      if (n === w) { w = wreduce(w, { t: "END_TURN" }); continue; }
+      w = n;
+    }
+  }
+  if (guard >= 400) stats.stuck = (stats.stuck ?? 0) + 1;
+  const end = w.ending?.title ?? "?";
+  stats["end:" + end] = (stats["end:" + end] ?? 0) + 1;
+  const top = w.player.was.includes("consul") ? "consul" : w.player.was.includes("praetor") ? "praetor" : w.player.was.includes("quaestor") ? "quaestor" : "geen";
+  stats["ambt:" + top] = (stats["ambt:" + top] ?? 0) + 1;
+  stats.score = (stats.score ?? 0) + (w.ending?.score ?? 0) / N;
+  stats.kids = (stats.kids ?? 0) + w.family.filter((k) => k.father && k.born < 80 && k.traits[0] !== "Voorvader").length / N;
+  stats.successions = (stats.successions ?? 0) + (w.playerKin !== "k3" ? 1 : 0);
+  stats.estates = (stats.estates ?? 0) + w.estates.length / N;
+  stats.buildings = (stats.buildings ?? 0) + w.buildings.length / N;
+}
+console.log("encounters/run", (enc / N).toFixed(1), "winrate", (wins / enc * 100).toFixed(0) + "%");
+console.log(Object.entries(stats).sort().map(([k, v]) => `${k}: ${typeof v === "number" ? +v.toFixed(1) : v}`).join("\n"));
