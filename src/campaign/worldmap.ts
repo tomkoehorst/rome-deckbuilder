@@ -116,6 +116,7 @@ export type Site = { id: string; kind: SiteKind; prov: string };
 
 export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, terrain: Terrain, provDefs: ProvDef[], opts: {
   onSelect: (prov: string) => void; reducedMotion: boolean; forceWebGL?: boolean;
+  onCity?: (prov: string) => void;   // ver ingezoomd op Rome: naar het Forum
   info?: Record<string, { land: string; goods: string[] }>;
 }): Promise<WorldMap> {
   const { texture: tslTexture, mix: tslMix, dot: tslDot, vec3: tslVec3 } = THREE.TSL;
@@ -808,6 +809,9 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     l.el.style.transform = `translate(-50%, -50%) translate(${((v.x + 1) / 2) * rw}px, ${((1 - v.y) / 2) * rh}px)`;
   }
   let clockT = 0, last = performance.now(), lastRecolor = 0;
+  const romeDef = provDefs.find((p) => p.city?.name === "Roma")?.city;
+  const romeAt = romeDef ? { x: toX(romeDef.lon), z: toZ(romeDef.lat) } : null;
+  let cityArmed = true;
   const loop = () => {
     const now = performance.now(); const dt = Math.min(0.05, (now - last) / 1000); last = now; clockT += dt;
     if (fly) {
@@ -851,6 +855,12 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     renderer.render(scene, camera);
     const r = overlay.getBoundingClientRect();
     const dist = camera.position.distanceTo(controls.target);
+    // Helemaal inzoomen op Rome brengt je naar het Forum; pas weer uitzoomen zet de trigger opnieuw klaar.
+    if (opts.onCity && romeAt) {
+      const near = Math.hypot(controls.target.x - romeAt.x, controls.target.z - romeAt.z) < 0.9;
+      if (cityArmed && !fly && near && dist < 2.75) { cityArmed = false; opts.onCity("latium"); }
+      else if (!cityArmed && dist > 4.2) cityArmed = true;
+    }
     const co = Math.max(0, Math.min(0.75, (dist - 9) / 8));
     cloudMat.opacity = co; for (const c of clouds) c.g.visible = co > 0.02;
     overlay.style.setProperty("--zoom", String(Math.max(0.65, Math.min(1.25, 12 / dist))));

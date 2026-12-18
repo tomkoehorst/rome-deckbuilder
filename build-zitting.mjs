@@ -13,7 +13,7 @@ const globalPlugin = {
 rmSync("dist-zitting", { recursive: true, force: true });
 mkdirSync("dist-zitting");
 const r = await build({
-  entryPoints: ["src/zitting/main.tsx"], bundle: true, write: false, format: "esm", target: "es2022", minify: true, external: ["three", "three/webgpu", "three/addons/*"],
+  entryPoints: ["src/zitting/main.tsx"], bundle: true, write: false, format: "esm", target: "es2022", minify: true, external: ["three", "three/webgpu", "three/tsl", "three/addons/*"],
   jsx: "transform", jsxFactory: "React.createElement", jsxFragment: "React.Fragment",
   plugins: [globalPlugin], legalComments: "none", charset: "utf8",
 });
@@ -35,6 +35,7 @@ writeFileSync("dist-zitting/index.html", `<!DOCTYPE html>
 <script type="importmap">${JSON.stringify({ imports: {
   three: "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
   "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
 } })}</script>
 </head>

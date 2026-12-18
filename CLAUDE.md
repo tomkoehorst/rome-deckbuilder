@@ -22,7 +22,10 @@ Een roguelite deckbuilder over de val van de Romeinse Republiek (ca. 75–49 v.C
   - `encounters.ts`: zet campagnesituaties om in Zitting-scenario's.
   - `worldmap.ts`: de 3D-kaart (terrein uit `public/terrain.json`, geschilderde textuur, provincies, rivieren, bomen, steden, schepen, labels).
   - `portrait.tsx`: getekende SVG-portretten (vaste gezichten voor bekende personages, gegenereerd voor familie).
-  - `Campaign.tsx`: de interface (HUD, panelen, stamboom, vensters).
+  - `Campaign.tsx`: de interface (HUD, panelen, stamboom, vensters, het Forum-scherm).
+  - `forumWalk.ts`: het Forum Romanum als plek in de campagne: je loopt als je eigen personage rond, gebouwen zijn deuren, personages en familie lopen er als poppetjes.
+  - `forumDoors.ts`: welk gebouw welke actie opent (Curia = wet, Rostra = verkiezing, basilica = proces, tempel = bouwwerk) en waar de bekende Romeinen rondhangen.
+- `forum/` – de losse 3D-wandeling door het Forum Romanum (14 n.Chr.), van de threads "Bouw 3D-wandeling" en "Maak Forum fotorealistisch". De game gebruikt `forum/src/render`, `forum/src/world`, `forum/src/shared` en `forum/src/game` via `src/forumBridge.ts` (typen voor die JS-modules). Ook processen en verkiezingen in De Zitting (`venue: "forum"`) spelen op dit Forum.
 - `sim/` – bots die honderden spellen spelen voor de balans (`campaign-sim.ts`, `zitting-sim.ts`).
 - `tools/gen-terrain.mjs` – maakt `public/terrain.json`.
 - `src/RomeDeckbuilder.tsx`, `game.ts`, `map3d.ts`, `main.tsx` – het oudere eerste prototype (build via `build.mjs`).
@@ -39,6 +42,7 @@ npx tsc --noEmit -p .       # typecheck
 npx esbuild sim/campaign-sim.ts --bundle --platform=node --outfile=/tmp/cs.cjs && node /tmp/cs.cjs   # balans
 ```
 
+- Inzoomen op Rome op de kaart (of de knop "Naar het Forum") opent het Forum. Het Forum staat nog in 14 n.Chr.; aanpassen aan 75–49 v.Chr. is een latere stap.
 - React en three.js worden niet gebundeld: React als UMD-globals, three via een importmap van jsdelivr. Om lokaal te testen zonder internet, stuur die verzoeken in Playwright door naar `node_modules`.
 - Bekijk de build met `python3 -m http.server 8767 --directory dist-campaign` en open `index.html?webgl` in headless browsers (die hebben geen WebGPU en zijn traag: de kaart kost daar tot ~40 s).
 - Test altijd zowel desktop (1440×900) als telefoon (390×844): geen fouten in de console en geen horizontale overloop.

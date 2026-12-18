@@ -4,6 +4,7 @@
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { State } from "./logic";
+import { createRenderer, buildWorld, type ForumRenderer } from "../forumBridge";
 
 export type CuriaHandle = {
   backend: string;
@@ -20,6 +21,7 @@ type Fig = {
 type Block = { id: string; name: string; side: number; z: number; figs: number[]; cushions: THREE.Mesh[]; label: HTMLButtonElement; lean: number; top: THREE.Vector3 };
 
 const HALL_W = 15, HALL_L = 26, WALL_H = 8, FS = 1.22;
+const FORUM_Z = -16; // verschuiving van het Forum onder de zitting (m)
 const TIER_X = [4.3, 5.5, 6.7], TIER_Y = [0.35, 0.8, 1.25];
 const C = {
   toga: 0xf7f3ea, marble: 0xf1ece4, wall: 0xf3e8d8, stucco: 0xe6d6c0, floorA: "#efe7da", floorB: "#c9a9a6", floorC: "#b9cbb8", floorD: "#8f7f8f",
@@ -47,35 +49,6 @@ function floorTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function skyTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas"); c.width = 4; c.height = 256;
-  const g = c.getContext("2d")!, gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, "#9FC3DD"); gr.addColorStop(0.55, "#CFE0EA"); gr.addColorStop(1, "#F3E7D3");
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
-function slabTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas"); c.width = c.height = 512;
-  const g = c.getContext("2d")!;
-  let a = 7; const r = () => ((a = (a * 1103515245 + 12345) >>> 0) / 4294967296);
-  g.fillStyle = "#cfc3ad"; g.fillRect(0, 0, 512, 512);
-  for (let row = 0; row < 8; row++) {
-    let x = row % 2 ? -32 : 0;
-    while (x < 512) {
-      const w = 48 + r() * 50, l = 218 + r() * 22;
-      g.fillStyle = `rgb(${l},${l - 8 - r() * 6},${l - 24 - r() * 8})`;
-      g.fillRect(x + 2, row * 64 + 2, w - 4, 60);
-      x += w;
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
-}
-
-// Een eenvoudige stem van de zaal: gefilterde ruis voor rumoer en korte klappen voor applaus.
 class Crowd {
   ctx: AudioContext | null = null; gain: GainNode | null = null; buf: AudioBuffer | null = null; on = false;
   start() {
@@ -120,38 +93,53 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   const forum = opts.venue === "forum";
   const tierX = forum ? [4.2, 5.1, 6.0] : TIER_X, tierY = forum ? [0, 0, 0] : TIER_Y;
   const forceWebGL = opts.forceWebGL || /[?&]webgl\b/.test(location.search) || !("gpu" in navigator);
-  const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  await renderer.init();
+  let renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera;
+  // Op het Forum gebruiken we de echte Forum-wereld en -renderer (lucht, zon, schaduw) uit forum/src.
+  let FR: ForumRenderer | null = null;
+  let forumWorld: ReturnType<typeof buildWorld> | null = null;
+  if (forum) {
+    const canvas = document.createElement("canvas");
+    host.appendChild(canvas);
+    const small = Math.min(innerWidth, innerHeight) < 700 || matchMedia("(pointer: coarse)").matches;
+    FR = await createRenderer(canvas, { forceWebGL, quality: small ? "low" : "high" });
+    ({ renderer, scene, camera } = FR);
+    camera.fov = 36; camera.near = 0.2; camera.updateProjectionMatrix();
+  } else {
+    renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    await renderer.init();
+    host.appendChild(renderer.domElement);
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color("#E9DFD0");
+    camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+  }
   const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? "WebGPU" : "WebGL2";
-  host.appendChild(renderer.domElement);
   renderer.domElement.style.display = "block";
+  renderer.domElement.style.width = "100%"; renderer.domElement.style.height = "100%";
   renderer.domElement.setAttribute("aria-hidden", "true");
-
-  const scene = new THREE.Scene();
-  scene.background = forum ? skyTexture() : new THREE.Color("#E9DFD0");
-  if (forum) scene.fog = new THREE.Fog(0xe6e4dc, 34, 80);
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
-  camera.position.set(0, 16, 19);
+  // Op het Forum iets lager, zodat de Rostra en het Capitool achter de zitting te zien zijn
+  if (forum) camera.position.set(0, 10, 21); else camera.position.set(0, 16, 19);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 1, -1.5);
+  controls.target.set(0, forum ? 2.2 : 1, -1.5);
   controls.enableDamping = true; controls.enablePan = false;
   controls.minDistance = 10; controls.maxDistance = 32;
   controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.3;
   controls.minAzimuthAngle = -0.9; controls.maxAzimuthAngle = 0.9;
   controls.update();
 
-  // Licht: daglicht door de hoge ramen
-  scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a89a, 1.7));
-  const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
-  sun.position.set(-9, 18, 6); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
-  sun.shadow.bias = -0.0008; sun.shadow.intensity = 0.6;
-  scene.add(sun);
+  // Licht: daglicht door de hoge ramen (op het Forum zorgt de Forum-renderer voor zon en lucht)
+  if (!forum) {
+    scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a89a, 1.7));
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+    sun.position.set(-9, 18, 6); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
+    sun.shadow.bias = -0.0008; sun.shadow.intensity = 0.6;
+    scene.add(sun);
+  }
 
   const mat = (color: number | string | THREE.Color, rough = 0.85, extra: Partial<THREE.MeshStandardNodeMaterialParameters> = {}) =>
     new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: 0, ...extra });
@@ -202,72 +190,19 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
     add(new THREE.BoxGeometry(4, 0.08, 0.8), bronze, 0, 0.04, HALL_L / 2 - 0.4, false);
   } else buildForum();
 
-  // Het Forum Romanum in de open lucht: travertijn, zuilengangen, de Rostra met bronzen scheepssnavels
-  // en een tempelfront aan het eind. De menigte staat op het plein.
+  // Het echte Forum Romanum (de 3D-wandeling, toestand 14 n.Chr.) als decor. De zitting speelt op het plein
+  // tussen de Lacus Curtius en de tempel van Caesar; de sprekers kijken naar het westen, met de Rostra,
+  // de tempel van Concordia, het Tabularium en het Capitool op de achtergrond.
+  // Forum-coördinaten (x, z) komen hier terecht op (-z, x + FORUM_Z): -Z van de zitting = west op het Forum.
   function buildForum() {
-    const ground = add(new THREE.PlaneGeometry(90, 90), mat(0xffffff, 0.9, { map: slabTexture() }), 0, 0, 0, false);
-    ground.rotation.x = -Math.PI / 2;
-    const trav = mat(0xece3d2, 0.75), tufa = mat(0xd8c6a6, 0.9), roof = mat(0xc0704f, 0.8), brick = mat(0xd9a27e, 0.92);
-    const colGeo = new THREE.CylinderGeometry(0.28, 0.33, 6, 14), capGeo = new THREE.BoxGeometry(0.8, 0.3, 0.8), baseGeo = new THREE.BoxGeometry(0.8, 0.25, 0.8);
-    const column = (x: number, z: number, hgt = 6, base = 0) => {
-      const c = add(colGeo, trav, x, base + 0.25 + hgt / 2, z); c.scale.y = hgt / 6;
-      add(capGeo, trav, x, base + 0.4 + hgt, z, false); add(baseGeo, trav, x, base + 0.12, z, false);
-    };
-    // Zuilengangen links en rechts (basilica's)
-    for (const side of [-1, 1]) {
-      const x = side * 10.2;
-      for (let k = -5; k <= 2; k++) column(x, k * 2.6 - 1);
-      add(new THREE.BoxGeometry(1.2, 0.8, 20.4), trav, x, 6.95, -5.6);
-      add(new THREE.BoxGeometry(6, 9, 20.4), tufa, x + side * 3.6, 4.5, -5.6);
-      const r = add(new THREE.BoxGeometry(7.6, 0.3, 21), roof, x + side * 2.6, 7.55, -5.6); r.rotation.z = side * -0.18;
-      for (let k = -5; k <= 1; k++) {
-        const arch = add(new THREE.PlaneGeometry(1.4, 3.4), mat(0x6f5a4c, 1), x + side * 0.62, 2.0, k * 2.6 + 0.3, false);
-        arch.rotation.y = -side * Math.PI / 2;
-      }
-    }
-    // Tempelfront aan het eind (als de tempel van Saturnus)
-    const tz = -16.5;
-    add(new THREE.BoxGeometry(12, 3, 7), tufa, 0, 1.5, tz - 2);
-    for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(8, 0.25, 0.5), trav, 0, 0.12 + i * 0.25 * 1.2, tz + 2.2 - i * 0.45, false);
-    for (let i = 0; i < 6; i++) column(-5 + i * 2, tz + 0.6, 7, 3);
-    add(new THREE.BoxGeometry(12.4, 1.0, 1.6), trav, 0, 10.9, tz + 0.4);
-    const ped = new THREE.Shape(); ped.moveTo(-6.4, 0); ped.lineTo(6.4, 0); ped.lineTo(0, 2.4); ped.closePath();
-    const pedM = add(new THREE.ExtrudeGeometry(ped, { depth: 1.4, bevelEnabled: false }), trav, 0, 11.4, tz - 0.3);
-    pedM.castShadow = false;
-    add(new THREE.BoxGeometry(11.6, 8, 6.5), mat(0xe2d4bd, 0.9), 0, 7, tz - 3.2);
-    // De Rostra: het sprekersplatform met scheepssnavels
-    const rz = -9.2;
-    add(new THREE.BoxGeometry(7, 1.5, 2.4), trav, 0, 0.75, rz);
-    add(new THREE.BoxGeometry(7.2, 0.18, 2.6), trav, 0, 1.58, rz, false);
-    for (let i = 0; i < 6; i++) {
-      const prow = add(new THREE.ConeGeometry(0.22, 0.9, 6), bronze, -2.9 + i * 1.16, 0.9, rz + 1.45);
-      prow.rotation.x = Math.PI / 2;
-    }
-    // Erezuil met beeld en een paar curulische stoelen voor de magistraten
-    add(new THREE.CylinderGeometry(0.35, 0.4, 5, 14), trav, -5.2, 2.5, -11.5);
-    add(new THREE.SphereGeometry(0.4, 12, 10), gold, -5.2, 5.4, -11.5);
-    for (const x of [-1, 1]) add(new THREE.BoxGeometry(0.9, 0.12, 0.7), bronze, x, 2.0, rz - 0.4);
-    // Huizen en heuvels in de verte (Palatijn en Capitool)
-    const r2 = (() => { let a = 99; return () => ((a = (a * 1103515245 + 12345) >>> 0) / 4294967296); })();
-    for (let i = 0; i < 26; i++) {
-      const ang = (i / 26) * Math.PI * 2, d = 26 + r2() * 8;
-      const x = Math.sin(ang) * d, z = -Math.cos(ang) * d * 0.9 - 4;
-      if (z > 6 && Math.abs(x) < 14) continue;
-      const hh = 3 + r2() * 5, ww = 3 + r2() * 3;
-      const hm = add(new THREE.BoxGeometry(ww, hh, ww), r2() < 0.5 ? brick : tufa, x, hh / 2, z, false);
-      hm.rotation.y = ang;
-      const rf = add(new THREE.ConeGeometry(ww * 0.78, 1.2, 4), roof, x, hh + 0.6, z, false); rf.rotation.y = ang + Math.PI / 4;
-    }
-    const hill = mat(0x9fae86, 1);
-    for (const [x, z, r] of [[-30, -30, 14], [26, -34, 16], [0, -44, 18]] as const) {
-      const hl = add(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), hill, x, -2, z, false); hl.scale.y = 0.45;
-    }
-    const pine = mat(0x5e7d5a, 1), trunk = mat(0x7a5a44, 1);
-    for (let i = 0; i < 14; i++) {
-      const x = (r2() - 0.5) * 60, z = -30 - r2() * 12, y = 2 + r2() * 3;
-      add(new THREE.CylinderGeometry(0.15, 0.2, 2.4, 6), trunk, x, y + 1.2, z, false);
-      const cr = add(new THREE.SphereGeometry(1.6, 10, 6), pine, x, y + 2.8, z, false); cr.scale.y = 0.45;
-    }
+    const before = new Set(scene.children);
+    forumWorld = buildWorld(scene);
+    const fw = new THREE.Group();
+    fw.name = "forum-romanum";
+    for (const o of [...scene.children]) if (!before.has(o)) fw.add(o);
+    fw.rotation.y = -Math.PI / 2;
+    fw.position.set(0, 0, FORUM_Z);
+    scene.add(fw);
   }
 
   // Figuren: één set instanced meshes voor alle senatoren
@@ -476,8 +411,10 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   let w = 1, h = 1;
   const ro = new ResizeObserver(() => {
     w = host.clientWidth || 1; h = host.clientHeight || 1;
-    renderer.setSize(w, h, false); camera.aspect = w / h;
-    camera.position.setLength(w < 520 ? 33 : 25);
+    if (FR) FR.resize(w, h); else renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    if (forum) camera.position.sub(controls.target).setLength(w < 520 ? 33 : 24).add(controls.target);
+    else camera.position.setLength(w < 520 ? 33 : 25);
     camera.updateProjectionMatrix();
   });
   ro.observe(host);
@@ -556,7 +493,7 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
     (foe.userData.arm as THREE.Mesh).rotation.z = 0.3 + fa * (1.7 + Math.sin(clock * 4) * 0.3 * motion);
 
     placeLabels(w, h);
-    renderer.render(scene, camera);
+    if (FR) { forumWorld?.update?.(dt); FR.render(dt); } else renderer.render(scene, camera);
   });
 
   return {
