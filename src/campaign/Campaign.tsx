@@ -13,6 +13,9 @@ import { buildEncounter } from "./encounters";
 import { brideOptions, heir, kin as kinOf, me, type Kin } from "./family";
 import { Portrait, PortraitCard } from "./portrait";
 import { createWorldMap, loadTerrain, type MapMode, type MapState, type WorldMap } from "./worldmap";
+import { createForumWalk, type ForumPerson, type ForumMe, type ForumWalk } from "./forumWalk";
+import { DOORS, HAUNTS, SPOTS } from "./forumDoors";
+import { INFO as FORUM_INFO } from "../forumBridge";
 
 setCardNamer((id) => CARDS[id]?.name ?? id);
 
@@ -153,20 +156,21 @@ function KinPortrait({ w, k, size = 72, className }: { w: World; k: Kin; size?: 
 const GL_KEY = "cursus-honorum:webgl";
 const readGl = () => { try { return localStorage.getItem(GL_KEY) === "1"; } catch { return false; } };
 
-function MapView({ w, mode, active, onSelect, flyRef, onBackend, forceWebGL }: {
-  w: World; mode: MapMode; active: boolean; onSelect: (id: string) => void; flyRef: React.MutableRefObject<((id: string) => void) | null>;
+function MapView({ w, mode, active, onSelect, onCity, flyRef, onBackend, forceWebGL }: {
+  w: World; mode: MapMode; active: boolean; onSelect: (id: string) => void; onCity: (id: string) => void; flyRef: React.MutableRefObject<((id: string) => void) | null>;
   onBackend: (b: string | null, err?: string) => void; forceWebGL: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement>(null);
   const map = useRef<WorldMap | null>(null);
   const sel = useRef(onSelect); sel.current = onSelect;
+  const city = useRef(onCity); city.current = onCity;
   const latest = useRef({ w, mode }); latest.current = { w, mode };
   const seenNews = useRef(w.news.length);
   useEffect(() => {
     let dead = false;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     loadTerrain("terrain.json")
-      .then((t) => createWorldMap(host.current!, overlay.current!, t, PROVINCES, { onSelect: (id) => sel.current(id), reducedMotion: reduced, forceWebGL, info: PROV_INFO }))
+      .then((t) => createWorldMap(host.current!, overlay.current!, t, PROVINCES, { onSelect: (id) => sel.current(id), onCity: (id) => city.current(id), reducedMotion: reduced, forceWebGL, info: PROV_INFO }))
       .then((m) => {
         if (dead) { m.dispose(); return; }
         map.current = m; onBackend(m.backend);
@@ -188,7 +192,7 @@ function MapView({ w, mode, active, onSelect, flyRef, onBackend, forceWebGL }: {
   return (
     <div className="absolute inset-0">
       <div ref={host} className="absolute inset-0" />
-      <div ref={overlay} className="wm-overlay pointer-events-none absolute inset-0" />
+      <div ref={overlay} className={`wm-overlay pointer-events-none absolute inset-0 ${active ? "" : "hidden"}`} />
     </div>
   );
 }
@@ -271,7 +275,7 @@ function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void
   );
 }
 
-function ProvincePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id: string) => void }) {
+function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void; fly: (id: string) => void; openForum: () => void }) {
   const id = w.selected, def = provDef(id), pv = w.provs[id];
   const here = CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].loc === id);
   const acts = actionsFor(w, id);
@@ -306,6 +310,12 @@ function ProvincePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id:
             <p className="mt-1.5 font-semibold">Van jou: {[w.estates.includes(id) && "een landgoed", w.patron.includes(id) && "beschermheer van de stad", ...w.buildings.filter((b) => b.prov === id).map((b) => BUILDS.find((x) => x.id === b.kind)!.name.toLowerCase())].filter(Boolean).join(", ")}</p>
           )}
         </div>
+      )}
+      {id === "latium" && (
+        <button className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter p-3 text-left" onClick={openForum}>
+          <span><b className="block">Loop over het Forum</b><span className="block text-xs">De Senaat, de Rostra, de rechtbanken en de tempels. Kijk wie er in Rome is.</span></span>
+          <span className="shrink-0 font-display text-xl" aria-hidden="true">→</span>
+        </button>
       )}
       <ul className="mt-3 grid gap-2">
         {acts.map((a, i) => <ActionButton key={a.id + (a.target ?? "") + i} a={a} w={w} d={d} />)}
@@ -460,6 +470,210 @@ function ChroniclePanel({ w }: { w: World }) {
   );
 }
 
+// ---------- het Forum ----------
+// Je loopt als je eigen personage over het Forum. Gebouwen zijn deuren naar spelmomenten,
+// de andere personages lopen er rond en zijn aan te klikken.
+const KIN_TOGA = [0xd9b8c4, 0xb9c9dd, 0xcfd9b8, 0xe6cfa8, 0xc9b8dd];
+function kinRole(w: World, k: Kin): string {
+  const m = me(w);
+  if (k.id === m.spouse) return k.sex === "f" ? "Je vrouw" : "Je man";
+  if (k.id === m.mother) return "Je moeder";
+  if (k.id === m.father) return "Je vader";
+  if (k.father === m.id || k.mother === m.id) return k.sex === "f" ? "Je dochter" : "Je zoon";
+  if (k.father && k.father === m.father) return k.sex === "f" ? "Je zus" : "Je broer";
+  return "Familie";
+}
+function forumPeople(w: World): { people: ForumPerson[]; me: ForumMe } {
+  const p = w.player;
+  const people: ForumPerson[] = [];
+  for (const c of CHARS) {
+    const st = w.chars[c.id];
+    if (!st.alive || st.loc !== "latium") continue;
+    const spot = SPOTS[HAUNTS[c.id] ?? "lacus"];
+    people.push({ id: c.id, name: c.short, sub: st.office ? OFFICE_LABEL[st.office] : FACTION_LABEL[c.faction], color: FCOL[c.faction], at: spot,
+      border: st.office ? 0x7a1f2b : charRank(w, c.id) === "senator" ? 0x5b3a6b : null, toga: 0xf4f0e6, hair: [0x2b1d14, 0x4a3a2a, 0x6b6460][c.look % 3] });
+  }
+  let i = 0;
+  for (const k of w.family) {
+    if (!k.alive || k.id === w.playerKin || k.married) continue;
+    const age = ageOf(k.born, w.year);
+    if (age < 3) continue;
+    const [fx, fz] = SPOTS.family, a = i++ * 1.3;
+    people.push({ id: k.id, name: k.name.split(" ")[0], sub: kinRole(w, k), color: age < 15 ? KIN_TINT.kid : k.sex === "f" ? KIN_TINT.f : KIN_TINT.m,
+      at: [fx + Math.cos(a) * 3, fz + Math.sin(a) * 3], scale: age < 16 ? 0.55 + age * 0.028 : 1,
+      toga: k.sex === "f" ? KIN_TOGA[k.look % KIN_TOGA.length] : age < 16 ? 0xf2ede2 : 0xf4f0e6, border: k.sex === "m" && age < 16 ? 0x7a1f2b : null,
+      hair: age > 55 ? 0x9a948c : 0x3a2a1c });
+  }
+  const meDef: ForumMe = { name: p.name, border: p.office ? 0x7a1f2b : p.was.length ? 0x5b3a6b : null, present: p.loc === "latium" };
+  return { people, me: meDef };
+}
+
+function ForumDoorPanel({ w, d, id }: { w: World; d: (a: Act) => void; id: string }) {
+  const I = FORUM_INFO[id], door = DOORS[id];
+  const here = w.player.loc === "latium";
+  const acts = door ? actionsFor(w, "latium").filter((a) => door.actions.includes(a.id)) : [];
+  return (
+    <div>
+      <p className="text-xs font-bold uppercase tracking-wide text-mute">{I?.nl}</p>
+      <h3 className="font-display text-xl font-bold leading-tight">{I?.name ?? id}</h3>
+      {door && (
+        <div className="mt-2 rounded-2xl bg-butter/60 p-3">
+          <b>{door.title}</b>
+          <p className="text-sm">{door.text}</p>
+          {!here ? <p className="mt-2 text-sm font-semibold">Je bent nu in {provDef(w.player.loc).name}. Reis eerst naar Rome om hier iets te doen.</p>
+            : acts.length ? <ul className="mt-2 grid gap-2">{acts.map((a, i) => <ActionButton key={a.id + i} a={a} w={w} d={d} />)}</ul>
+            : <p className="mt-2 text-sm text-mute">{door.closed ?? "Hier kun je nu niets doen."}</p>}
+        </div>
+      )}
+      {I && (
+        <details className="mt-3 text-sm" open={!door}>
+          <summary className="cursor-pointer font-bold">Over dit gebouw</summary>
+          <p className="mt-1 text-xs text-mute">{I.date}</p>
+          {I.text.map((t: string, i: number) => <p key={i} className="mt-1.5">{t}</p>)}
+          <p className="mt-2 rounded-xl bg-bg p-2 text-xs"><b>Hoe zeker is dit?</b> {I.certainty}</p>
+          <p className="mt-2 text-xs text-mute">Bronnen: {I.sources.join("; ")}</p>
+        </details>
+      )}
+      <p className="mt-3 text-xs text-mute">Het Forum staat hier zoals het eruitzag in 14 n.Chr., onder Augustus. Een versie uit jouw tijd volgt later.</p>
+    </div>
+  );
+}
+
+function ForumPersonPanel({ w, d, id }: { w: World; d: (a: Act) => void; id: string }) {
+  const p = w.player, here = p.loc === "latium";
+  const c = CHARS.find((x) => x.id === id);
+  if (c) {
+    const st = w.chars[id];
+    const mood = st.rel >= 2 ? "Vriend" : st.rel <= -2 ? "Vijand" : st.rel > 0 ? "Welgezind" : st.rel < 0 ? "Koel" : "Neutraal";
+    const all = actionsFor(w, "latium");
+    const net = all.find((a) => a.id === "network"), pros = all.find((a) => a.id === "prosecute");
+    const act = (x: Omit<Extract<WAction, { t: "ACT" }>, "t">) => d({ t: "W", a: { t: "ACT", ...x } });
+    const noAp = w.actions <= 0 || w.phase !== "turn";
+    return (
+      <div>
+        <div className="flex gap-3">
+          <span className="shrink-0 overflow-hidden rounded-2xl shadow-soft"><CharPortrait w={w} id={id} size={96} /></span>
+          <div className="min-w-0">
+            <h3 className="font-display text-xl font-bold leading-tight">{c.name}</h3>
+            <p className="text-sm text-mute">{ageOf(c.born, w.year)} jaar · {FACTION_LABEL[c.faction]}{st.office ? ` · ${OFFICE_LABEL[st.office]}` : ""}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"><RelMeter rel={st.rel} /><b>{mood}</b></div>
+            <p className="text-xs text-mute">Macht {st.power}{st.infamia > 0 && <span className="text-down"> · Infamia {st.infamia}</span>}</p>
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1">{c.traits.map((t) => <Tag key={t} tone="bg-stone">{t}</Tag>)}</div>
+        {c.card && <p className="mt-2 text-sm"><Tag tone={st.rel >= 2 ? "bg-sage" : "bg-powder"}>Kaart: {CARDS[c.card].name}</Tag> {st.rel >= 2 ? "Deze kaart zit in je stapel." : "Als hij je vriend wordt (relatie 2), krijg je deze kaart."}</p>}
+        {here ? (
+          <div className="mt-3 grid gap-2">
+            {net && (
+              <button className="rounded-2xl border border-line bg-bg p-3 text-left disabled:opacity-60" disabled={!!net.disabled || noAp || st.rel >= 3}
+                onClick={() => act({ id: "network", target: id })}>
+                <b className="block">Een gesprek met {c.short}</b>
+                <span className="text-xs text-mute">{st.rel >= 3 ? "Al je beste vriend" : net.disabled ?? (noAp ? "Geen acties meer dit jaar" : "Netwerken: 15 denarii, +1 relatie. Kost een actie.")}</span>
+              </button>
+            )}
+            {pros && canProsecute(w, id) && (
+              <button className="rounded-2xl border border-line bg-bg p-3 text-left disabled:opacity-60" disabled={!!pros.disabled || noAp}
+                onClick={() => act({ id: "prosecute", target: id })}>
+                <b className="block">{c.short} aanklagen</b>
+                <span className="text-xs text-mute">{pros.disabled ?? (noAp ? "Geen acties meer dit jaar" : `Infamia ${st.infamia}: een proces in de Basilica. Kost een actie.`)}</span>
+              </button>
+            )}
+          </div>
+        ) : <p className="mt-3 text-sm text-mute">Je bent nu in {provDef(p.loc).name}; in Rome kun je met {c.short} praten.</p>}
+      </div>
+    );
+  }
+  const k = kinOf(w, id);
+  if (!k) return null;
+  const age = ageOf(k.born, w.year);
+  return (
+    <div className="flex gap-3">
+      <span className="shrink-0 overflow-hidden rounded-2xl shadow-soft"><KinPortrait w={w} k={k} size={96} /></span>
+      <div className="min-w-0 text-sm">
+        <h3 className="font-display text-xl font-bold leading-tight">{k.name}</h3>
+        <p className="text-mute">{kinRole(w, k)} · {age} jaar{k.adopted ? " · geadopteerd" : ""}</p>
+        {k.traits.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{k.traits.map((t) => <Tag key={t} tone="bg-stone">{t}</Tag>)}</div>}
+        {k.edu && k.edu !== "adoptie" && <p className="mt-1">Opgevoed: {k.edu}</p>}
+        {heir(w)?.id === k.id && <p className="mt-1 font-bold">Je erfgenaam</p>}
+      </div>
+    </div>
+  );
+}
+
+function ForumView({ w, d, active, forceWebGL, onClose }: { w: World; d: (a: Act) => void; active: boolean; forceWebGL: boolean; onClose: () => void }) {
+  const host = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement>(null);
+  const view = useRef<ForumWalk | null>(null);
+  const [backend, setBackend] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{ kind: "door" | "person"; id: string } | null>(null);
+  const [near, setNear] = useState<string | null>(null);
+  const fp = useMemo(() => forumPeople(w), [w]);
+  const latest = useRef(fp); latest.current = fp;
+  useEffect(() => {
+    let dead = false;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    createForumWalk(host.current!, overlay.current!, {
+      onDoor: (id) => setPanel({ kind: "door", id }), onPerson: (id) => setPanel({ kind: "person", id }), onNear: setNear, forceWebGL, reducedMotion: reduced,
+    }).then((v) => {
+      if (dead) { v.dispose(); return; }
+      view.current = v; setBackend(v.backend);
+      v.setPeople(latest.current.people, latest.current.me);
+    }).catch((e) => { console.error(e); setErr(String(e?.message ?? e)); });
+    return () => { dead = true; view.current?.dispose(); view.current = null; };
+  }, [forceWebGL]);
+  useEffect(() => { view.current?.setPeople(fp.people, fp.me); }, [fp, backend]);
+  useEffect(() => { view.current?.setActive(active); }, [active, backend]);
+  useEffect(() => { if (panel?.kind !== "door") view.current?.select(null); }, [panel]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && active) { if (panel) setPanel(null); else onClose(); } };
+    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
+  }, [panel, active, onClose]);
+  const inRome = w.player.loc === "latium";
+  const travel = !inRome ? actionsFor(w, "latium").find((a) => a.id === "travel") : undefined;
+  const nearName = near ? FORUM_INFO[near]?.name : null;
+  const nearDoor = near ? DOORS[near] : null;
+  return (
+    <div className={`fixed inset-0 z-30 bg-[#1b140d] ${active ? "" : "invisible"}`} role="region" aria-label="Het Forum Romanum">
+      <div ref={host} className="absolute inset-0" />
+      <div ref={overlay} className="fw-overlay pointer-events-none absolute inset-0" />
+      {!backend && !err && <p className="absolute inset-0 grid place-items-center p-6 text-center font-display text-lg text-[#fff3d6]">Je loopt het Forum op…</p>}
+      {err && <p className="absolute inset-0 grid place-items-center p-6 text-center text-[#fff3d6]">Het Forum kon niet laden ({err}). Probeer WebGL onderaan de kaart.</p>}
+      <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-2">
+        <div className="pointer-events-auto rounded-2xl bg-panel/95 px-3 py-1.5 shadow-lift">
+          <div className="font-display text-lg font-bold leading-tight">Forum Romanum</div>
+          <div className="text-[11px] font-bold text-mute">{w.year} v.Chr. · {Math.max(0, w.actions)} {w.actions === 1 ? "actie" : "acties"} over</div>
+        </div>
+        <button className="btn pointer-events-auto ml-auto" onClick={onClose}>Terug naar de kaart</button>
+      </div>
+      {!inRome && (
+        <div className="pointer-events-auto absolute left-1/2 top-20 w-[min(560px,calc(100vw-16px))] -translate-x-1/2 rounded-2xl bg-butter p-3 text-sm shadow-lift">
+          <b>Je bent nu in {provDef(w.player.loc).name}.</b> Je kijkt rond, maar om hier iets te doen moet je eerst naar Rome reizen.
+          {travel && <ul className="mt-2"><ActionButton a={travel} w={w} d={d} /></ul>}
+        </div>
+      )}
+      {nearName && !panel && (
+        <button className="pointer-events-auto absolute bottom-16 left-1/2 max-w-[calc(100vw-16px)] -translate-x-1/2 truncate rounded-full bg-black/70 px-4 py-2 text-sm text-[#fff3d6]" onClick={() => setPanel({ kind: "door", id: near! })}>
+          <b className="font-display text-[#f2c14e]">{nearName}</b> {nearDoor ? `· ${nearDoor.title}` : ""} <span className="opacity-80">· druk E of tik</span>
+        </button>
+      )}
+      <div className="pointer-events-auto absolute bottom-2 left-2 flex flex-wrap items-center gap-2">
+        <span className="flex overflow-hidden rounded-full bg-panel/95 text-sm font-bold shadow-soft">
+          <button className="px-3 py-1.5" onClick={() => view.current?.zoom(-1)} aria-label="Inzoomen">+</button>
+          <button className="px-3 py-1.5" onClick={() => view.current?.zoom(1)} aria-label="Uitzoomen">−</button>
+        </span>
+        <span className="hidden rounded-full bg-black/55 px-3 py-1.5 text-[11px] text-white sm:inline">{backend ?? "…"} · WASD of tik om te lopen · slepen draait · klik op gebouwen en mensen</span>
+      </div>
+      {panel && (
+        <aside className="pointer-events-auto absolute inset-x-0 bottom-0 max-h-[62dvh] overflow-auto rounded-t-3xl bg-panel p-4 shadow-lift sm:inset-x-auto sm:bottom-3 sm:right-3 sm:top-20 sm:max-h-none sm:w-[400px] sm:rounded-3xl"
+          role="dialog" aria-label="Details">
+          <button className="float-right -mr-1 -mt-1 grid h-11 w-11 place-items-center rounded-xl text-2xl" onClick={() => setPanel(null)} aria-label="Sluiten">×</button>
+          {panel.kind === "door" ? <ForumDoorPanel w={w} d={d} id={panel.id} /> : <ForumPersonPanel w={w} d={d} id={panel.id} />}
+        </aside>
+      )}
+    </div>
+  );
+}
+
 // ---------- schermen ----------
 function CreateScreen({ s, d }: { s: Saved; d: (a: Act) => void }) {
   const c = s.create;
@@ -530,7 +744,7 @@ function CreateScreen({ s, d }: { s: Saved; d: (a: Act) => void }) {
 
 type Tab = "prov" | "people" | "fam" | "me" | "news";
 
-type MapCtl = { mode: MapMode; setMode: (m: MapMode) => void; backend: string | null; err: string | null; fly: (id: string) => void; tab: Tab; setTab: (t: Tab) => void };
+type MapCtl = { mode: MapMode; setMode: (m: MapMode) => void; backend: string | null; err: string | null; fly: (id: string) => void; tab: Tab; setTab: (t: Tab) => void; openForum: () => void };
 
 function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act) => void; forceWebGL: boolean; toggleGl: () => void; ctl: MapCtl }) {
   const w = s.world!;
@@ -588,6 +802,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
               <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-full px-3 py-1.5 capitalize ${mode === m ? "bg-ink text-bg" : ""}`}>{m}</button>
             ))}
           </div>
+          <button className="rounded-full bg-butter px-3 py-1.5 text-xs font-bold shadow-soft outline outline-1 outline-ink" onClick={ctl.openForum}>Naar het Forum</button>
           <button className="rounded-full bg-panel/95 px-3 py-1.5 text-xs font-bold shadow-soft" onClick={toggleGl}>{forceWebGL ? "Probeer WebGPU" : "Kaart leeg? WebGL"}</button>
           {backend && <span className="rounded-full bg-black/45 px-2 py-1 text-[11px] text-white">{backend} · slepen, draaien, zoomen</span>}
         </div>
@@ -608,7 +823,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
           ))}
         </nav>
         <div className="mt-3 rounded-2xl bg-panel p-3 shadow-soft lg:mt-0 lg:flex-1 lg:overflow-auto lg:rounded-none lg:bg-transparent lg:shadow-none">
-          {tab === "prov" && <ProvincePanel w={w} d={d} fly={fly} />}
+          {tab === "prov" && <ProvincePanel w={w} d={d} fly={fly} openForum={ctl.openForum} />}
           {tab === "people" && <PeoplePanel w={w} d={d} fly={fly} />}
           {tab === "fam" && <FamilyPanel w={w} />}
           {tab === "me" && <MePanel w={w} />}
@@ -747,16 +962,27 @@ export default function Campaign({ initial, onState }: { initial: Saved | null; 
   const prevStage = useRef(s.stage);
   useEffect(() => { if (prevStage.current !== s.stage && s.world) fly(s.world.player.loc); prevStage.current = s.stage; }, [s.stage, s.world, fly]);
   const select = (id: string) => { if (create) return; d({ t: "W", a: { t: "SELECT", prov: id } }); setTab("prov"); };
-  const ctl: MapCtl = { mode, setMode, backend, err, fly, tab, setTab };
+  // Het Forum: inzoomen op Rome of de knop. Blijft open tijdens een zitting en verschijnt daarna weer.
+  const [forum, setForum] = useState(false);
+  const openForum = useMemo(() => () => setForum(true), []);
+  const closeForum = useMemo(() => () => { setForum(false); fly("latium"); }, [fly]);
+  const showForum = forum && !create && !!s.world && s.world.phase !== "end";
+  useEffect(() => {
+    if (!showForum || inGame) return;
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [showForum, inGame]);
+  const ctl: MapCtl = { mode, setMode, backend, err, fly, tab, setTab, openForum };
   return (
     <>
       <div className={`fixed inset-x-0 top-0 bg-[#E8DCC4] ${create ? "bottom-0" : "h-[58dvh] min-h-[340px] lg:bottom-0 lg:h-auto"} ${inGame ? "invisible" : ""}`}
         aria-hidden={create ? "true" : undefined} ref={(el) => { if (el) { if (create) el.setAttribute("inert", ""); else el.removeAttribute("inert"); } }}>
-        <MapView w={mapW} mode={create ? "terrein" : mode} active={!inGame} onSelect={select} flyRef={flyRef} forceWebGL={gl}
+        <MapView w={mapW} mode={create ? "terrein" : mode} active={!inGame && !showForum} onSelect={select} onCity={() => { if (!create) setForum(true); }} flyRef={flyRef} forceWebGL={gl}
           onBackend={(b, e) => { setBackend(b); setErr(e ?? null); }} />
         {create && <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/30 via-transparent to-bg/40" />}
       </div>
       {create ? <CreateScreen s={s} d={d} /> : <WorldScreen s={s} d={d} forceWebGL={gl} toggleGl={toggleGl} ctl={ctl} />}
+      {showForum && <ForumView w={s.world!} d={d} active={!inGame} forceWebGL={gl} onClose={closeForum} />}
     </>
   );
 }

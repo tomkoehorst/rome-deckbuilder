@@ -72,3 +72,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--lav);outline-of
 .ft li:first-child::after{border-radius:8px 0 0 0}
 .ft ul ul::before{content:"";position:absolute;top:0;left:50%;height:16px;border-left:2px solid var(--mute);opacity:.45}
 .ft>ul{padding-top:0}.ft>ul>li{padding-top:0}.ft>ul>li::before,.ft>ul>li::after{display:none}
+/* Forum: naambordjes boven de poppetjes */
+.fw-overlay{overflow:hidden}
+.fw-label{position:absolute;left:0;top:0;display:flex;align-items:center;gap:5px;padding:4px 9px 4px 6px;border-radius:999px;background:rgba(255,252,245,.94);color:#3D3A44;font:800 12px/1.1 Nunito,sans-serif;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.28);border:0;pointer-events:auto;cursor:pointer;min-height:28px}
+.fw-label i{display:block;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.fw-label small{font-weight:600;font-size:11px;color:#6d6878}
+.fw-label:hover{background:#F4E6B0}
+.fw-me{pointer-events:none;background:#F4E6B0;cursor:default}
+@media (max-width:520px){.fw-label small{display:none}.fw-label{min-height:24px;padding:3px 7px 3px 5px}}
