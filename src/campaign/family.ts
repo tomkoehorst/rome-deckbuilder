@@ -182,7 +182,7 @@ export function succeed(w: World, fate: string, reason: string): boolean {
   if (!reason.startsWith("ballingschap")) m.alive = false;
   const h = heir(w, 12);
   if (!h) return false;
-  w.succession = { from: m.id, to: h.id, reason };
+  w.succession = { from: m.id, to: h.id, reason }; w.flags.opvolging = true;
   w.playerKin = h.id;
   const leftover = p.denarii;
   p.name = h.name; p.born = h.born; p.alive = true;
@@ -203,5 +203,5 @@ export function succeed(w: World, fate: string, reason: string): boolean {
 
 export function dynastyScore(w: World) {
   const m = me(w);
-  return w.family.filter((k) => k.alive && k.father === m.id).length * 2 + (w.succession ? 3 : 0);
+  return w.family.filter((k) => k.alive && k.father === m.id).length * 2 + (w.flags.opvolging ? 3 : 0);
 }
