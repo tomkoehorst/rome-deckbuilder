@@ -2,6 +2,8 @@
 import { LAYOUT } from '../shared/layout.js';
 
 const WALKABLE = new Set(['comitium']);
+// Zijtrappen/platforms die de graphics buiten w laten uitsteken (m, totaal).
+const EXTRA_W = { 'templum-divi-iuli': 7, 'templum-castoris': 7 };
 
 function rect(x, z, rot, w, d, ox = 0, oz = 0, id) {
   const c = Math.cos(rot), s = Math.sin(rot);
@@ -19,7 +21,7 @@ export function buildColliders() {
     }
     const front = L.podium ? Math.ceil(L.podium / 0.3) * 0.4 : L.steps ? 2 : L.id === 'curia-julia' ? 2.7 : 0;
     const pad = L.steps ? 4 : 0.6;
-    out.push(rect(L.x, L.z, L.rot, L.w + pad, L.d + pad + front, 0, front / 2, L.id));
+    out.push(rect(L.x, L.z, L.rot, L.w + pad + (EXTRA_W[L.id] ?? 0), L.d + pad + front, 0, front / 2, L.id));
     if (L.pronaos) out.push(rect(L.x, L.z, L.rot, L.pronaos.w, L.pronaos.d + 6, 0, L.d / 2 + L.pronaos.d / 2 + 3, L.id));
   }
   return out;
