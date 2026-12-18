@@ -1,0 +1,50 @@
+# Cursus Honorum
+
+Een roguelite deckbuilder over de val van de Romeinse Republiek (ca. 75–49 v.Chr.), in de geest van Slay the Spire met de politiek en dynastie van Imperator en Crusader Kings. Je speelt één Romeins leven (en dat van je erfgenamen) op weg naar het consulaat.
+
+## Afspraken met Tom (de ontwerper)
+
+- **Taal:** alle tekst in het spel en alle antwoorden aan Tom in het Nederlands. Commentaar in de code ook in het Nederlands.
+- **Stijl:** zachte pastelkleuren, rustige typografie (Cinzel/Georgia voor titels). **Geen katten of kat-mascottes** in dit project, ook al staat dat in een algemene huisstijl.
+- **Kaarten zijn de kern.** Nieuwe features dienen het spel met de stapel: personages, ambten, huwelijk en bezit leveren kaarten of beïnvloeden ze. Strategie op de kaart blijft licht.
+- **Confrontaties moeten als politiek voelen**, niet als vechten: een stemming in de Senaat, een proces op het Forum, een verkiezing. Geen "vijand met levenspunten".
+- **Geschiedenis loopt vrij**, maar met de bekende personages (Cato, Pompeius, Crassus, Cicero, Caesar, Clodius, Catilina) en hun karakter.
+- **Geen legers bouwen.** Op de kaart doet de speler wat een Romeinse edelman deed: reizen, landgoederen, patronaat, bouwwerken, studeren, trouwen.
+- **Graphics zijn belangrijk.** Alles in 3D draait op three.js `WebGPURenderer` (met WebGL2 als terugval via `?webgl`); de kaart is in Imperator-stijl.
+- Een artifact noem je tegenover Tom "bijgewerkt" of "gemaakt", nooit "gepubliceerd".
+
+## Opbouw
+
+- `src/zitting/` – **De Zitting**: de confrontatie-engine. `logic.ts` (pure reducer: kaarten, senatorgroepen, schandaal), `proloog.ts` (personage, opleiding, vaardigheden), `Zitting.tsx` (UI), `curiaScene.ts` + `Curia3D.tsx` (3D Curia en Forum).
+- `src/campaign/` – **Eén leven**: de campagne.
+  - `world.ts`: wereldtoestand en regels (pure reducer `wreduce`), provincies, landschap (`PROV_INFO`), acties, gebeurtenissen, rivalen-AI, einde.
+  - `family.ts`: familie, kinderen, opvoeding, huwelijk, adoptie, opvolging.
+  - `encounters.ts`: zet campagnesituaties om in Zitting-scenario's.
+  - `worldmap.ts`: de 3D-kaart (terrein uit `public/terrain.json`, geschilderde textuur, provincies, rivieren, bomen, steden, schepen, labels).
+  - `portrait.tsx`: getekende SVG-portretten (vaste gezichten voor bekende personages, gegenereerd voor familie).
+  - `Campaign.tsx`: de interface (HUD, panelen, stamboom, vensters).
+- `sim/` – bots die honderden spellen spelen voor de balans (`campaign-sim.ts`, `zitting-sim.ts`).
+- `tools/gen-terrain.mjs` – maakt `public/terrain.json`.
+- `src/RomeDeckbuilder.tsx`, `game.ts`, `map3d.ts`, `main.tsx` – het oudere eerste prototype (build via `build.mjs`).
+
+Spelregels horen in de pure reducers (`world.ts`, `family.ts`, `logic.ts`), niet in de React-componenten, zodat de sims ze kunnen draaien.
+
+## Bouwen en testen
+
+```bash
+npm install
+node build-campaign.mjs     # -> dist-campaign/ (index.html + terrain.json)
+node build-zitting.mjs      # -> dist-zitting/
+npx tsc --noEmit -p .       # typecheck
+npx esbuild sim/campaign-sim.ts --bundle --platform=node --outfile=/tmp/cs.cjs && node /tmp/cs.cjs   # balans
+```
+
+- React en three.js worden niet gebundeld: React als UMD-globals, three via een importmap van jsdelivr. Om lokaal te testen zonder internet, stuur die verzoeken in Playwright door naar `node_modules`.
+- Bekijk de build met `python3 -m http.server 8767 --directory dist-campaign` en open `index.html?webgl` in headless browsers (die hebben geen WebGPU en zijn traag: de kaart kost daar tot ~40 s).
+- Test altijd zowel desktop (1440×900) als telefoon (390×844): geen fouten in de console en geen horizontale overloop.
+- Na een sim-wijziging letten op: winstpercentage, hoe vaak de speler consul wordt, aantal kinderen/opvolgingen, en geen vastgelopen spellen.
+
+## Artifacts
+
+- Eén leven: https://claude.ai/artifact/4p2sRiSVFs6dLwk7XfE3cM (bestanden `index.html` en `terrain.json` uit `dist-campaign/`)
+- De Zitting: https://claude.ai/artifact/PxQ57NiGPS7LaQUgUwrrqK (uit `dist-zitting/`)
