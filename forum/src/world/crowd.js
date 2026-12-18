@@ -4,8 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import { PLAZA, groundHeightAt } from '../shared/layout.js';
-import { lathe } from './builder.js';
-import { merge } from './arch.js';
+import { clothGeo, skinGeo } from './figures.js';
 
 const CLOTH = [
   0xf1ece0, 0xf1ece0, 0xeee6d6, 0xe8dfcc, // toga's (ongeverfde wol)
@@ -13,25 +12,6 @@ const CLOTH = [
   0x58708c, 0x4a5f4a, 0x8a3b32, 0xc7a35a, // wede-blauw, groen, meekrap-rood, geel (stola/palla)
   0x7a5a7a, 0xd8cbb0,
 ];
-
-function bodyGeo() {
-  // lichaam met kleding tot de enkels, schouders en armen
-  const body = lathe([[0.001, 0.05], [0.2, 0.05], [0.22, 0.4], [0.19, 0.9], [0.2, 1.25], [0.23, 1.42], [0.12, 1.52], [0.001, 1.55]], 12);
-  body.scale(1, 1, 0.72);
-  const parts = [body];
-  for (const sx of [-1, 1]) { const a = new THREE.CylinderGeometry(0.045, 0.06, 0.62, 6); a.translate(sx * 0.25, 1.12, 0); a.rotateZ(sx * 0.06); parts.push(a); }
-  // draperie van de toga over de linkerschouder
-  const dr = new THREE.BoxGeometry(0.14, 0.75, 0.42); dr.rotateZ(0.5); dr.translate(-0.03, 1.2, 0); parts.push(dr);
-  return merge(parts);
-}
-function headGeo() {
-  const parts = [];
-  const h = new THREE.SphereGeometry(0.11, 10, 8); h.scale(0.9, 1.08, 1); h.translate(0, 1.67, 0); parts.push(h);
-  const n = new THREE.CylinderGeometry(0.05, 0.06, 0.1, 6); n.translate(0, 1.56, 0); parts.push(n);
-  for (const sx of [-1, 1]) { const hand = new THREE.SphereGeometry(0.045, 6, 5); hand.translate(sx * 0.27, 0.8, 0); parts.push(hand); }
-  for (const sx of [-1, 1]) { const f = new THREE.BoxGeometry(0.09, 0.06, 0.2); f.translate(sx * 0.08, 0.03, 0.04); parts.push(f); }
-  return merge(parts);
-}
 
 function rng(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 
@@ -50,17 +30,17 @@ function freeSpot(R) {
 
 export function buildCrowd(scene, mats, { count = 260 } = {}) {
   const R = rng(4242);
-  const bodies = new THREE.InstancedMesh(bodyGeo(), mats.get('cloth'), count);
-  const heads = new THREE.InstancedMesh(headGeo(), mats.get('skin'), count);
-  bodies.castShadow = heads.castShadow = true;
-  bodies.receiveShadow = true;
-  bodies.name = 'crowd';
+  const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+  const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
   const col = new THREE.Color();
   const people = [];
   const skinTones = [0xc89068, 0xb57a52, 0x9c6a48, 0xd9a47c, 0x8a5a3a];
   for (let i = 0; i < count; i++) {
     let mode, x, z, ry, s = 0.92 + R() * 0.16;
-    if (i < 46) {
+    if (i === 0) {
+      // redenaar op de Rostra
+      mode = 'orator'; x = -51.8; z = 0.5; ry = Math.PI / 2;
+    } else if (i < 46) {
       // luisteraars voor de Rostra (spreker staat op het platform)
       mode = 'listen';
       const a = (R() - 0.5) * 1.6, r = 8 + R() * 14;
@@ -84,27 +64,37 @@ export function buildCrowd(scene, mats, { count = 260 } = {}) {
       [x, z] = freeSpot(R);
       ry = R() * Math.PI * 2;
     }
-    const kind = R();
-    col.setHex(mode === 'listen' && R() < 0.7 ? CLOTH[Math.floor(R() * 4)] : CLOTH[Math.floor(R() * CLOTH.length)]);
-    col.offsetHSL(0, 0, (R() - 0.5) * 0.06);
-    bodies.setColorAt(i, col);
-    heads.setColorAt(i, new THREE.Color(skinTones[Math.floor(R() * skinTones.length)]));
-    const p = { mode, x, z, ry, s, speed: 0.9 + R() * 0.6, phase: R() * 10, tx: x, tz: z, wait: R() * 4 };
+    const k = R();
+    // burgers in toga vooral bij de Rostra en in gesprek; vrouwen in stola; werklieden en slaven in tuniek
+    const type = mode === 'orator' ? 'toga' : (mode === 'listen' && k < 0.75) || (mode === 'talk' && k < 0.5) ? 'toga' : k < 0.3 ? 'stola' : k < 0.55 ? 'toga' : 'tunic';
+    const cloth = type === 'toga' ? CLOTH[Math.floor(R() * 4)] : CLOTH[4 + Math.floor(R() * (CLOTH.length - 4))];
+    const p = { mode, type, x, z, ry, s: type === 'stola' ? s * 0.94 : s, speed: 0.9 + R() * 0.6, phase: R() * 10, tx: x, tz: z, wait: R() * 4, cloth, skin: skinTones[Math.floor(R() * skinTones.length)] };
     people.push(p);
+  }
+  const types = {};
+  for (const t of ['toga', 'tunic', 'stola']) {
+    const list = people.filter((p) => p.type === t);
+    const cm = new THREE.InstancedMesh(clothGeo(t), clothMat, Math.max(1, list.length));
+    const sm = new THREE.InstancedMesh(skinGeo(t), skinMat, Math.max(1, list.length));
+    cm.count = sm.count = list.length;
+    list.forEach((p, j) => { p.j = j; cm.setColorAt(j, col.setHex(p.cloth).offsetHSL(0, 0, (Math.random() - 0.5) * 0.05)); sm.setColorAt(j, col.setHex(p.skin)); });
+    cm.castShadow = sm.castShadow = true; cm.receiveShadow = sm.receiveShadow = true;
+    cm.frustumCulled = sm.frustumCulled = false;
+    cm.name = 'crowd-' + t;
+    types[t] = { cm, sm };
+    scene.add(cm, sm);
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   function write(i, p, bob = 0, lean = 0) {
-    const y = groundHeightAt(p.x, p.z) + (p.mode === 'sit' ? 0.3 + ((p.z - 27.6) / 1.6) * 1.2 : 0.02);
+    const y = p.mode === 'orator' ? 3.5 : groundHeightAt(p.x, p.z) + (p.mode === 'sit' ? 0.3 + ((p.z - 27.6) / 1.6) * 1.2 : 0.02);
     e.set(lean, p.ry, 0, 'YXZ'); q.setFromEuler(e);
     sc.set(p.s, p.mode === 'sit' ? p.s * 0.72 : p.s, p.s);
     m.compose(v.set(p.x, y + bob, p.z), q, sc);
-    bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m);
+    const T2 = types[p.type]; T2.cm.setMatrixAt(p.j, m); T2.sm.setMatrixAt(p.j, m);
   }
+  const flag = () => { for (const t in types) { types[t].cm.instanceMatrix.needsUpdate = true; types[t].sm.instanceMatrix.needsUpdate = true; } };
   people.forEach((p, i) => write(i, p));
-  bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
-  bodies.computeBoundingSphere(); heads.computeBoundingSphere();
-  bodies.frustumCulled = heads.frustumCulled = false;
-  scene.add(bodies, heads);
+  flag();
 
   let t = 0;
   function update(dt) {
@@ -121,12 +111,15 @@ export function buildCrowd(scene, mats, { count = 260 } = {}) {
         p.x += Math.sin(p.ry) * p.speed * dt; p.z += Math.cos(p.ry) * p.speed * dt;
         p.phase += dt * p.speed * 5.5;
         write(i, p, Math.abs(Math.sin(p.phase)) * 0.05, 0.04);
+      } else if (p.mode === 'orator') {
+        p.ry = Math.PI / 2 + Math.sin(t * 0.4) * 0.5;
+        write(i, p, 0, Math.sin(t * 1.3) * 0.04);
       } else if (p.mode === 'talk' || p.mode === 'listen') {
         // licht wiegen en af en toe gebaren (alleen houding, goedkoop)
         write(i, p, 0, Math.sin(t * 0.7 + p.phase) * 0.02);
       }
     }
-    bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+    flag();
   }
-  return { update, bodies, heads };
+  return { update, types };
 }

@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { T, boxM, boxB, lathe, profileExtrude, slab } from './builder.js';
+import { clothGeo, skinGeo, horseGeo, riderGeo } from './figures.js';
 
 const protoCache = new Map();
 function cached(key, fn) {
@@ -409,26 +410,19 @@ export function pedimentAndRoof(b, W, L, D, order, y0, { pitch = 0.24, roofMat =
 export function statueProto(kind) {
   return cached(`statue_${kind}`, () => {
     const parts = [];
-    if (kind === 'togate' || kind === 'victory' || kind === 'acroterion') {
-      // lichaam met plooiende toga: draaiprofiel
-      const body = lathe([[0.001, 0], [0.15, 0], [0.16, 0.1], [0.15, 0.45], [0.13, 0.62], [0.15, 0.72], [0.11, 0.8], [0.06, 0.84], [0.001, 0.86]], 14);
-      body.scale(1, 1, 0.75);
-      parts.push(body);
-      const head = new THREE.SphereGeometry(0.065, 12, 10); head.scale(0.9, 1.1, 1); head.translate(0, 0.92, 0); parts.push(head);
-      // rechterarm vooruit (gebaar, adlocutio)
-      const arm = new THREE.CylinderGeometry(0.03, 0.035, 0.32, 6); arm.rotateX(-1.1); arm.translate(0.14, 0.66, 0.12); parts.push(arm);
-      // toga-sinus: draperie over linkerarm
-      const sinus = new THREE.CylinderGeometry(0.05, 0.08, 0.4, 6); sinus.translate(-0.15, 0.55, 0.02); parts.push(sinus);
+    if (kind === 'togate') {
+      // statue van een burger in toga (eenheid: 1 m = lengte figuur)
+      const g = merge([clothGeo('toga'), skinGeo('toga')]); g.scale(1 / 1.7, 1 / 1.7, 1 / 1.7); parts.push(g);
+    } else if (kind === 'victory' || kind === 'acroterion') {
+      const g = merge([clothGeo('stola'), skinGeo('stola')]); g.scale(1 / 1.7, 1 / 1.7, 1 / 1.7); parts.push(g);
       if (kind === 'victory') {
-        // vleugels
         for (const sx of [-1, 1]) {
-          const w = slab([[0, 0], [0.35, 0.25], [0.28, 0.42], [0.05, 0.2]], 0.02);
-          w.rotateY(sx * 0.5 + (sx < 0 ? Math.PI : 0)); w.translate(sx * 0.06, 0.58, -0.08); parts.push(w);
+          const w = slab([[0, 0], [0.35, 0.25], [0.3, 0.5], [0.12, 0.42], [0.05, 0.2]], 0.02);
+          w.rotateY(sx * 0.5 + (sx < 0 ? Math.PI : 0)); w.translate(sx * 0.06, 0.6, -0.1); parts.push(w);
         }
-        const wreath = new THREE.TorusGeometry(0.06, 0.012, 6, 12); wreath.translate(0.18, 1.02, 0.2); parts.push(wreath);
+        const wreath = new THREE.TorusGeometry(0.06, 0.012, 6, 12); wreath.translate(0.14, 0.98, 0.2); parts.push(wreath);
       }
       if (kind === 'acroterion') {
-        // palmet/griffioen-achtige hoekversiering: extra palmet achter
         const pal = slab([[-0.25, 0], [0.25, 0], [0.18, 0.6], [0, 0.75], [-0.18, 0.6]], 0.05); pal.translate(0, 0, -0.12); parts.push(pal);
       }
     } else if (kind === 'reclining') {
@@ -436,32 +430,15 @@ export function statueProto(kind) {
       const body = new THREE.CapsuleGeometry(0.12, 0.6, 4, 8); body.rotateZ(Math.PI / 2 - 0.25); body.translate(0, 0.2, 0); parts.push(body);
       const head = new THREE.SphereGeometry(0.08, 10, 8); head.translate(-0.38, 0.38, 0); parts.push(head);
     } else if (kind === 'equestrian') {
-      // ruiter te paard (eenheid: 1 m = schofthoogte-ish)
-      const torso = new THREE.CapsuleGeometry(0.22, 0.6, 4, 10); torso.rotateZ(Math.PI / 2); torso.translate(0, 0.85, 0); parts.push(torso);
-      const neck = new THREE.CylinderGeometry(0.09, 0.15, 0.5, 8); neck.rotateZ(-0.7); neck.translate(0.5, 1.15, 0); parts.push(neck);
-      const head = new THREE.CapsuleGeometry(0.08, 0.25, 4, 8); head.rotateZ(-1.9); head.translate(0.72, 1.32, 0); parts.push(head);
-      for (const [lx, lz, rot] of [[0.35, 0.12, -0.5], [0.35, -0.12, 0.1], [-0.35, 0.12, 0], [-0.35, -0.12, 0.05]]) {
-        const leg = new THREE.CylinderGeometry(0.04, 0.05, 0.7, 6); leg.translate(0, -0.35, 0); leg.rotateZ(rot); leg.translate(lx, 0.8, lz); parts.push(leg);
-      }
-      const tail = new THREE.CylinderGeometry(0.02, 0.06, 0.5, 6); tail.rotateZ(-0.4); tail.translate(-0.6, 0.7, 0); parts.push(tail);
-      const rider = lathe([[0.001, 0], [0.14, 0], [0.12, 0.35], [0.14, 0.5], [0.06, 0.56], [0.001, 0.58]], 10); rider.translate(0, 1.0, 0); parts.push(rider);
-      const rh = new THREE.SphereGeometry(0.07, 10, 8); rh.translate(0, 1.65, 0); parts.push(rh);
-      const arm = new THREE.CylinderGeometry(0.025, 0.03, 0.35, 6); arm.rotateZ(-1.2); arm.translate(0.2, 1.42, 0.1); parts.push(arm);
-      for (const sz of [-1, 1]) { const lg = new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6); lg.rotateX(sz * 0.25); lg.translate(0.05, 0.9, sz * 0.2); parts.push(lg); }
+      // ruiterstandbeeld (eenheid: ca. 1 m ≈ 0,5 x echte grootte; schaal 1,9 geeft levensgroot+)
+      const h = horseGeo('walk'); h.scale(0.55, 0.55, 0.55); parts.push(h);
+      const r = riderGeo(); r.scale(0.55, 0.55, 0.55); r.translate(0.02, 0.78, 0); parts.push(r);
     } else if (kind === 'quadriga') {
-      // vierspan: vier paarden naast elkaar + wagen
-      const horse = statueProto('equestrian').geo;
-      for (let i = 0; i < 4; i++) {
-        const h = horse.clone();
-        // ruiter weghalen kan niet eenvoudig; neem paarden zonder ruiter door schaal y van bovendeel niet te wijzigen
-        h.translate(0.4, 0, (i - 1.5) * 0.32);
-        parts.push(h);
-      }
-      const car = boxB(0.5, 0.5, 0.8); car.translate(-0.5, 0.4, 0); parts.push(car);
-      const wheel = new THREE.TorusGeometry(0.3, 0.04, 6, 16); wheel.translate(-0.5, 0.3, 0.42); parts.push(wheel);
-      const w2 = wheel.clone(); w2.translate(0, 0, -0.84); parts.push(w2);
-      const god = lathe([[0.001, 0], [0.14, 0], [0.12, 0.5], [0.13, 0.7], [0.06, 0.78], [0.001, 0.8]], 10); god.translate(-0.5, 0.9, 0); parts.push(god);
-      const gh = new THREE.SphereGeometry(0.08, 10, 8); gh.translate(-0.5, 1.78, 0); parts.push(gh);
+      // vierspan met wagen en de menner/god (naar +X)
+      for (let i = 0; i < 4; i++) { const h = horseGeo(i % 2 ? 'walk' : 'stand'); h.scale(0.5, 0.5, 0.5); h.translate(0.35, 0, (i - 1.5) * 0.3); parts.push(h); }
+      const car = lathe([[0.001, 0], [0.35, 0], [0.38, 0.45], [0.3, 0.5], [0.001, 0.5]], 12, true); car.scale(1, 1, 1.2); car.translate(-0.5, 0.35, 0); parts.push(car);
+      for (const sz of [-1, 1]) { const wheel = new THREE.TorusGeometry(0.3, 0.035, 6, 16); wheel.translate(-0.5, 0.3, sz * 0.45); parts.push(wheel); }
+      const god = merge([clothGeo('toga'), skinGeo('toga')]); god.scale(0.5, 0.5, 0.5); god.rotateY(Math.PI / 2); god.translate(-0.5, 0.6, 0); parts.push(god);
     } else if (kind === 'marsyas') {
       // Silenus Marsyas met wijnzak over de schouder, symbool van libertas
       const body = lathe([[0.001, 0], [0.12, 0.45], [0.18, 0.6], [0.16, 0.85], [0.07, 0.92], [0.001, 0.95]], 12); parts.push(body);

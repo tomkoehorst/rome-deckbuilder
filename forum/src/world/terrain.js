@@ -197,19 +197,19 @@ export function buildCity(scene, mats) {
   const R = rngf(987);
   const walls = ['stuccoOchre', 'stuccoPlain', 'stuccoRed', 'brick', 'stuccoPlain', 'stuccoOchre'];
   const placed = [];
-  const tries = 1400;
+  const tries = 5000;
   for (let i = 0; i < tries; i++) {
     const x = -320 + R() * 640, z = -290 + R() * 580;
-    if (onPlaza(x, z, 22) || insideBuilding(x, z, 7) || nearStreet(x, z, 2.5)) continue;
+    if (onPlaza(x, z, 14) || insideBuilding(x, z, 5) || nearStreet(x, z, 2)) continue;
     const y = groundHeightAt(x, z);
     const onHill = y > 6;
     // dicht bebouwde Subura in het noorden: hoge insulae; op de heuvels: lagere domus met tuinen
     const subura = z < -70 && !onHill;
-    if (onHill && R() < 0.55) continue;
+    if (onHill && R() < 0.35) continue;
     const w = [8, 10, 12, 14, 16][Math.floor(R() * 5)];
     const d = [8, 10, 12, 14][Math.floor(R() * 4)];
     const h = subura ? [9, 12, 15, 18][Math.floor(R() * 4)] : onHill ? [5, 7, 9][Math.floor(R() * 3)] : [7, 9, 12][Math.floor(R() * 3)];
-    if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < (pr + Math.max(w, d) / 2) * 0.9)) continue;
+    if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < (pr + Math.max(w, d) / 2) * 0.85)) continue;
     placed.push([x, z, Math.max(w, d) / 2]);
     // oriëntatie: volgt grofweg het Forumraster
     const ry = (Math.floor(R() * 4) * Math.PI) / 2 + (R() - 0.5) * 0.2;

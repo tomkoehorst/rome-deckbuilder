@@ -59,7 +59,7 @@ export async function createRenderer(canvas, opts = {}) {
   sky.frustumCulled = false;
   scene.add(sky);
 
-  const sun = new THREE.DirectionalLight(0xffecd2, 3.3);
+  const sun = new THREE.DirectionalLight(0xffe6c4, 3.4);
   sun.position.copy(sunDir).multiplyScalar(400);
   sun.castShadow = true;
   sun.shadow.bias = -0.0003;
@@ -82,7 +82,7 @@ export async function createRenderer(canvas, opts = {}) {
   }
   setupShadows();
 
-  const hemi = new THREE.HemisphereLight(0xd8dfe8, 0xb89a72, 0.35);
+  const hemi = new THREE.HemisphereLight(0xe6e2da, 0xc49e70, 0.45);
   scene.add(hemi);
 
   // nevel: warme, stoffige stadslucht
@@ -105,7 +105,7 @@ export async function createRenderer(canvas, opts = {}) {
     envScene.add(ground);
     const rt = pmrem.fromScene(envScene, 0.02, 1, 3000);
     scene.environment = rt.texture;
-    scene.environmentIntensity = 0.22;
+    scene.environmentIntensity = 0.18;
   }
 
   // ---------- nabewerking ----------
