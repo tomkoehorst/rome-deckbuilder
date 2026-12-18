@@ -1,6 +1,8 @@
 // Familie en erfgenamen: een Romeins huis met vader, moeder, echtgenote, kinderen en adoptie.
 // Sterft of vlucht de speler, dan speelt de oudste zoon (of geadopteerde zoon) verder.
 import { SKILLS, type Skill } from "../zitting/proloog";
+import { CARDS } from "../zitting/logic";
+import { inheritDeck } from "./deck";
 import { CHARS, charDef, ageOf, news, rnd, applyRelPublic, type ActiveEvent, type World } from "./world";
 
 export type Kin = {
@@ -188,6 +190,9 @@ export function succeed(w: World, fate: string, reason: string): boolean {
   p.name = h.name; p.born = h.born; p.alive = true;
   const sk = { ...h.skills };
   for (const s of SKILLS) sk[s.id] = Math.max(sk[s.id], Math.floor(p.skills[s.id] / 3));
+  // De stapel: het nieuwe hoofd begint met zijn eigen vaardigheden en erft hooguit drie familiekaarten
+  const inh = inheritDeck(w.deck ?? [], p.skills, sk);
+  w.deck = inh.deck; w.reward = null;
   p.skills = sk;
   p.lifestyle = SKILLS.slice().sort((a, b) => sk[b.id] - sk[a.id])[0].id;
   p.xp = 0;
@@ -197,6 +202,7 @@ export function succeed(w: World, fate: string, reason: string): boolean {
   p.spouse = null; p.spouseOf = null;
   for (const c of CHARS) w.chars[c.id].rel = Math.trunc(w.chars[c.id].rel / 2);
   for (const pv of Object.values(w.provs)) if (pv.governor === "player") pv.governor = null;
+  if (inh.kept.length) news(w, `${h.name} erft uit het familiearchief: ${inh.kept.map((id) => CARDS[id].name).join(", ")}.`, "note");
   news(w, `${h.name} wordt het hoofd van het huis. ${reason[0].toUpperCase() + reason.slice(1)}.`, "note");
   return true;
 }

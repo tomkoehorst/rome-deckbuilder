@@ -1,12 +1,12 @@
 // Eén leven: de campagne-interface. Een grote 3D-kaart met daarover de HUD, panelen en gebeurtenissen.
 // Confrontaties (senaat, proces, verkiezing) worden met de Zitting-engine uitgespeeld.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { CARDS, newGame, reduce, type Action, type State } from "../zitting/logic";
+import { CARDS, effectText, isUpgraded, newGame, reduce, type Action, type State } from "../zitting/logic";
 import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
-import { Session, Tag } from "../zitting/Zitting";
+import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
   ACTIONS, BUILDS, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
-  actionsFor, ageOf, armyStrength, canProsecute, charDef, deckOf, newWorld, nextOffice, provDef, setCardNamer, wreduce,
+  actionsFor, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
 import { buildEncounter } from "./encounters";
@@ -15,6 +15,7 @@ import { Portrait, PortraitCard } from "./portrait";
 import { createWorldMap, loadTerrain, type MapMode, type MapState, type WorldMap } from "./worldmap";
 import { createForumWalk, type ForumPerson, type ForumMe, type ForumWalk } from "./forumWalk";
 import { DOORS, HAUNTS, SPOTS } from "./forumDoors";
+import { MIN_DECK } from "./deck";
 import { INFO as FORUM_INFO } from "../forumBridge";
 
 setCardNamer((id) => CARDS[id]?.name ?? id);
@@ -81,6 +82,67 @@ function cReduce(s: Saved, a: Act): Saved {
     case "YEARLY_OK": return { ...s, yearly: null };
     case "NEW": return fresh();
   }
+}
+
+// ---------- beloning na een overwinning ----------
+function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
+  const rw = w.reward!;
+  const [card, setCard] = useState<string | null>(null);
+  const [op, setOp] = useState<"upgrade" | "remove" | null>(null);
+  const [idx, setIdx] = useState<number | null>(null);
+  const deck = card ? [...ownDeck(w), card] : ownDeck(w);
+  const poor = w.player.denarii < UPGRADE_COST;
+  const ok = (i: number) => (op === "upgrade" ? canUpgrade(deck[i]) && !poor : op === "remove" ? deck.length > MIN_DECK : false);
+  const chooseOp = (o: "upgrade" | "remove") => { setOp(op === o ? null : o); setIdx(null); };
+  const sel = idx != null && op && ok(idx) ? deck[idx] : null;
+  const done = () => d({ t: "W", a: { t: "REWARD", card, edit: sel != null && op ? { op, index: idx! } : undefined } });
+  return (
+    <Modal title={rw.title} wide label="Beloning">
+      {rw.lines.length > 0 && <ul className="mt-2 grid gap-1.5">{rw.lines.map((l, i) => <li key={i} className="rounded-xl bg-sage/60 px-3 py-1.5 text-sm">{l}</li>)}</ul>}
+      <h3 className="mt-4 font-display text-lg font-bold">Kies een kaart voor je stapel</h3>
+      <p className="text-sm text-mute">Je overwinning levert je iets op: een nieuwe vriend, een geleerde les, een goede getuige. Je mag ook niets nemen; een kleine stapel trekt vaker je beste kaarten.</p>
+      <div className="mt-3 flex items-start gap-3 overflow-x-auto px-1 pb-3 pt-3">
+        {rw.options.map((id) => (
+          <button key={id} onClick={() => { setCard(card === id ? null : id); setIdx(null); }} aria-pressed={card === id}
+            className={`w-[190px] shrink-0 rounded-2xl text-left ${card === id ? "outline outline-4 outline-ink" : ""}`}>
+            <CardFace c={CARDS[id]} s={null} selected={null} />
+          </button>
+        ))}
+      </div>
+      <h3 className="mt-2 font-display text-lg font-bold">En daarna: één kaart bijschaven</h3>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button aria-pressed={op === "upgrade"} disabled={poor} onClick={() => chooseOp("upgrade")}
+          className={`rounded-full px-3 py-1.5 text-sm font-bold shadow-soft disabled:opacity-50 ${op === "upgrade" ? "bg-ink text-bg" : "bg-powder"}`}>
+          Verbeteren ({UPGRADE_COST} denarii{poor ? ", te weinig" : ""})
+        </button>
+        <button aria-pressed={op === "remove"} disabled={deck.length <= MIN_DECK} onClick={() => chooseOp("remove")}
+          className={`rounded-full px-3 py-1.5 text-sm font-bold shadow-soft disabled:opacity-50 ${op === "remove" ? "bg-ink text-bg" : "bg-coral/60"}`}>
+          Schrappen (gratis)
+        </button>
+      </div>
+      {op && (
+        <>
+          <p className="mt-2 text-sm text-mute">{op === "upgrade" ? "Een Griekse leraar slijpt één kaart: de zaalkant wordt sterker." : `Wat je niet meer zegt, hoef je ook niet te onthouden. Je stapel houdt minstens ${MIN_DECK} kaarten.`}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {deck.map((id, i) => (
+              <button key={i} disabled={!ok(i)} aria-pressed={idx === i} onClick={() => setIdx(idx === i ? null : i)}
+                className={`rounded-full px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${idx === i ? "bg-ink text-bg" : isUpgraded(id) ? "bg-powder" : "bg-stone"}`}>
+                {CARDS[id].name}
+              </button>
+            ))}
+          </div>
+          {sel && op === "upgrade" && (
+            <p className="mt-2 rounded-xl bg-bg px-3 py-2 text-sm"><b>{CARDS[sel].name}</b> in de zaal: {effectText(CARDS[sel], "zaal")}{CARDS[sel].cost !== CARDS[sel + "+"].cost ? ` (kost ${CARDS[sel].cost})` : ""} → <b>{effectText(CARDS[sel + "+"], "zaal")}{CARDS[sel].cost !== CARDS[sel + "+"].cost ? ` (kost ${CARDS[sel + "+"].cost})` : ""}</b></p>
+          )}
+          {sel && op === "remove" && <p className="mt-2 rounded-xl bg-bg px-3 py-2 text-sm"><b>{CARDS[sel].name}</b> verdwijnt uit je stapel.</p>}
+        </>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button className="btn" autoFocus onClick={done}>{card || sel ? "Klaar" : "Niets nemen, verder"}</button>
+        <span className="text-sm text-mute">{[card && `+ ${CARDS[card].name}`, sel && (op === "upgrade" ? `${CARDS[sel].name} verbeteren` : `${CARDS[sel].name} schrappen`)].filter(Boolean).join(" · ")}</span>
+      </div>
+    </Modal>
+  );
 }
 
 // ---------- kleuren ----------
@@ -417,7 +479,7 @@ function FamilyPanel({ w }: { w: World }) {
 
 function MePanel({ w }: { w: World }) {
   const p = w.player;
-  const deck = deckOf(w);
+  const own = ownDeck(w), sit = situationCards(w);
   const off = nextOffice(w);
   return (
     <div className="grid gap-3">
@@ -442,9 +504,12 @@ function MePanel({ w }: { w: World }) {
         </ul>
       </section>
       <section>
-        <h4 className="font-bold">Je stapel ({deck.length} kaarten)</h4>
-        <div className="mt-1 flex flex-wrap gap-1">{deck.map((id, i) => <Tag key={i} tone={["huwelijk", "fasces", "praetexta"].includes(id) ? "bg-butter" : CHARS.some((c) => c.card === id) && i >= 3 ? "bg-sage" : "bg-stone"}>{CARDS[id].name}</Tag>)}</div>
-        <p className="mt-1 text-xs text-mute">Groen: kaarten van vrienden. Geel: je ambt en je huwelijk.</p>
+        <h4 className="font-bold">Je stapel ({own.length + sit.length} kaarten)</h4>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {own.map((id, i) => <Tag key={i} tone={isUpgraded(id) ? "bg-powder" : "bg-stone"}>{CARDS[id].name}</Tag>)}
+          {sit.map((id, i) => <Tag key={"s" + i} tone={["huwelijk", "fasces", "praetexta"].includes(id) ? "bg-butter" : "bg-sage"}>{CARDS[id].name}</Tag>)}
+        </div>
+        <p className="mt-1 text-xs text-mute">Grijs: je eigen kaarten. Blauw: verbeterd. Groen: kaarten van vrienden. Geel: je ambt en je huwelijk. Na elke gewonnen confrontatie kies je een nieuwe kaart en kun je er een verbeteren of schrappen.</p>
       </section>
       {(p.laws.length > 0 || p.conquests.length > 0 || p.victories > 0) && (
         <section className="text-sm">
@@ -755,7 +820,8 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
   const ev = w.event;
   const showYearly = !!s.yearly?.length && !inSession && w.phase !== "end";
   const succ = !showYearly && !!w.succession && w.phase !== "end";
-  const blocked = showYearly || succ;
+  const reward = !showYearly && !succ && !!w.reward && w.phase !== "end";
+  const blocked = showYearly || succ || reward;
   const off = nextOffice(w);
   const need = off ? FAAM_NEEDED[off] : null;
 
@@ -847,6 +913,8 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
           </Modal>
         );
       })()}
+
+      {reward && <RewardModal key={w.reward!.options.join()} w={w} d={d} />}
 
       {/* Gebeurtenissen en uitkomsten */}
       {showYearly && (
