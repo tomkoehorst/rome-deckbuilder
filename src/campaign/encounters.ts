@@ -20,7 +20,22 @@ function friendLean(w: World, groups: Group[]) {
 
 export type Built = { setup: Setup; hints: boolean };
 
+/** Hoe zwaar de tegenstanders zijn: elk drietal jaren worden ze sterker, net zoals jouw stapel groeit. */
+export function escalation(w: World): number {
+  return w.turn >= 6 ? 2 : w.turn >= 3 ? 1 : 0;
+}
+
 export function buildEncounter(w: World, e: Encounter): Built {
+  const b = buildBase(w, e);
+  const x = escalation(w);
+  if (x && !(e.kind === "trial" && e.role === "tutorial")) {
+    const pw = b.setup.scenario.power;
+    b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 2 ? 1 : 0) } };
+  }
+  return b;
+}
+
+function buildBase(w: World, e: Encounter): Built {
   const p = w.player;
   const deck = deckOf(w);
   const scandal = p.infamia >= 4 ? 1 : 0;

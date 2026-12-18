@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Curia3D from "./Curia3D";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
-  canPlay, effectText, groupOf, intentText, needsTarget, reduce, tally, type Action,
+  canPlay, effectText, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
   type Card, type Group, type GroupId, type Interest, type State,
 } from "./logic";
 
@@ -276,7 +276,7 @@ function Prep({ s, dispatch }: { s: State; dispatch: (a: Action) => void }) {
   return (
     <section className="rounded-2xl bg-panel p-4 shadow-soft">
       <h2 className="font-display text-xl font-bold">Voorbereiding</h2>
-      <p className="text-sm text-mute">Bekijk de zaal hieronder en kies 2 kaarten om aan je stapel van {s.deck.length} toe te voegen. Welke belangen wil je raken?</p>
+      <p className="text-sm text-mute">Bekijk de zaal hieronder en kies {prepNeeded(s)} kaarten om aan je stapel van {s.deck.length} toe te voegen. Welke belangen wil je raken?</p>
       <div className="mt-3 flex items-start gap-3 overflow-x-auto px-1 pb-3 pt-3">
         {s.prepOffer.map((id) => {
           const on = s.prepPicked.includes(id);
@@ -289,12 +289,12 @@ function Prep({ s, dispatch }: { s: State; dispatch: (a: Action) => void }) {
         })}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn" disabled={s.prepPicked.length !== 2} style={{ opacity: s.prepPicked.length === 2 ? 1 : 0.5 }}
+        <button className="btn" disabled={s.prepPicked.length !== prepNeeded(s)} style={{ opacity: s.prepPicked.length === prepNeeded(s) ? 1 : 0.5 }}
           onClick={() => dispatch({ type: "BEGIN" })}>Open de zitting</button>
-        <span className="text-sm text-mute">{s.prepPicked.length}/2 gekozen</span>
+        <span className="text-sm text-mute">{s.prepPicked.length}/{prepNeeded(s)} gekozen</span>
       </div>
       <details className="mt-3 text-sm">
-        <summary className="cursor-pointer font-bold">Je stapel ({s.deck.length} kaarten uit je vaardigheden)</summary>
+        <summary className="cursor-pointer font-bold">Je stapel ({s.deck.length} kaarten)</summary>
         <ul className="mt-2 flex flex-wrap gap-1">{s.deck.map((id, i) => <li key={i}><Tag>{CARDS[id].name}</Tag></li>)}</ul>
       </details>
     </section>
