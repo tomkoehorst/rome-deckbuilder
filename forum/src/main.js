@@ -36,14 +36,25 @@ async function start() {
   // camera-baan
   let yaw = facing + Math.PI, pitch = 0.32, dist = 9, camTarget = new THREE.Vector3();
   const keys = new Set();
+  // Toetsen op fysieke positie (e.code), zodat Shift, CapsLock of een ander toetsenbord-
+  // layout het loslaten niet kan missen. Bij focusverlies alles los.
+  const CODE = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyR: 'r', KeyE: 'e', ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Escape: 'escape' };
+  const down = new Map(); // code -> naam
+  let lastCode = null, lastTime = 0; // vangnet als een keyup wegvalt (bv. buiten de pagina losgelaten)
+  const sync = () => { keys.clear(); for (const k of down.values()) keys.add(k); };
   addEventListener('keydown', e => {
     if (e.target.closest?.('input,textarea')) return;
-    const k = e.key.toLowerCase(); keys.add(k);
-    if (k === 'escape') hideInfo();
-    if (k === 'e' && nearId) showInfo(nearId), select(nearId);
-  });
-  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-  addEventListener('blur', () => keys.clear());
+    const k = CODE[e.code]; if (!k) return;
+    down.set(e.code, k); sync(); lastCode = e.code; lastTime = performance.now();
+    if (e.repeat) return;
+    if (k === 'escape') { hideInfo(); select(null); }
+    if (k === 'e' && nearId) { showInfo(nearId); select(nearId); }
+  }, true);
+  addEventListener('keyup', e => { down.delete(e.code); lastCode = null; if (!e.shiftKey) { down.delete('ShiftLeft'); down.delete('ShiftRight'); } sync(); }, true);
+  const releaseAll = () => { down.clear(); keys.clear(); };
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', releaseAll);
+  addEventListener('contextmenu', releaseAll);
 
   let drag = null, mouse = null;
   canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
@@ -101,6 +112,8 @@ async function start() {
 
   function frame() {
     const dt = Math.min(0.05, clock.getDelta());
+    // Een vastgehouden toets herhaalt zijn keydown; stopt dat lang, dan is de keyup gemist.
+    if (lastCode && down.has(lastCode) && performance.now() - lastTime > 1300) { down.delete(lastCode); lastCode = null; sync(); }
     // beweging relatief aan de camera
     fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(-fwd.z, 0, fwd.x);
     move.set(0, 0, 0);
@@ -111,7 +124,8 @@ async function start() {
     if (keys.has('q')) yaw += dt * 1.8;
     if (keys.has('r')) yaw -= dt * 1.8;
     const target = move.lengthSq() ? (keys.has('shift') ? 7 : 3.2) : 0;
-    speed += (target - speed) * Math.min(1, dt * 8);
+    speed += (target - speed) * Math.min(1, dt * (target ? 8 : 14));
+    if (!target && speed < 0.15) speed = 0; // echt stilstaan
     if (move.lengthSq()) {
       move.normalize();
       const want = Math.atan2(move.x, move.z);
@@ -153,7 +167,7 @@ async function start() {
   $('intro').hidden = false;
   $('intro-go').addEventListener('click', () => { $('intro').hidden = true; canvas.focus(); });
   R.renderer.setAnimationLoop(frame);
-  window.__forum = { pos, showInfo, select, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { dist = v; }, keys, setFacing: v => { facing = v; } };
+  window.__forum = { get speed() { return speed; }, pos, showInfo, select, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { dist = v; }, keys, setFacing: v => { facing = v; } };
 }
 
 start().catch(err => {
