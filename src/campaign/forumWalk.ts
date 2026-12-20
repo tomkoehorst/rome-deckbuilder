@@ -36,6 +36,14 @@ type Npc = {
 const KNOWN_LOOK: Record<string, { skin?: number; hair?: number; recede?: number; lean?: number }> = {
   // Cicero naar zijn buste: bleek, grijzend haar, hoog wijkend voorhoofd, een lange smalle gestalte
   cicero: { skin: 0xdcae86, hair: 0x7a6a58, recede: 0.55, lean: 0.92 },
+  // Caesar: lang en mager, bleek, dun lichtbruin haar dat terugwijkt
+  caesar: { skin: 0xe0b48c, hair: 0x8a6a4a, recede: 0.45, lean: 0.9 },
+  // Pompeius: breed en gezet, rossig blond haar
+  pompeius: { skin: 0xe8be98, hair: 0x9a6030, lean: 1.12 },
+  // Crassus: zwaar, grijzend kortgeknipt haar
+  crassus: { skin: 0xc9926a, hair: 0x8a8070, recede: 0.2, lean: 1.1 },
+  // Cato: pezig en smal, zwart onrustig haar
+  cato: { skin: 0xd6a47c, hair: 0x1f1a17, lean: 0.93 },
 };
 
 const WORLD_LIMIT = { minX: -150, maxX: 150, minZ: -110, maxZ: 110 };

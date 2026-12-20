@@ -3,7 +3,7 @@
 import React from "react";
 
 export type Face = {
-  skin: number; hair: number; style: "kort" | "krul" | "kaal" | "kuif" | "wild" | "inham" | "vrouw" | "meisje";
+  skin: number; hair: number; style: "kort" | "krul" | "kaal" | "kuif" | "wild" | "inham" | "kam" | "vrouw" | "meisje";
   wd: number; jaw: number; nose: number; hook: number; brow: number; frown: number; mouth: number; smile: number;
   eye: number; heavy: number; mole?: boolean; stubble?: number; greyAt: number;
   /** Extra lengte van het gezicht (een lang, smal hoofd). */
@@ -14,6 +14,10 @@ export type Face = {
   hollow?: number;
   /** Lijnen die het gezicht altijd heeft, ook als hij nog jong is (0–1), zoals op een oud borstbeeld. */
   lined?: number;
+  /** Kleinere ogen (1 = gewoon, 0.8 = klein), zoals de spleetogen van Pompeius. */
+  eyeSize?: number;
+  /** Pezige, gerimpelde hals (0–1), zoals bij Caesar. */
+  neck?: number;
 };
 
 const SKIN = ["#EEC9A4", "#E4B892", "#D9A880", "#CB9672", "#F2D3B3", "#D3A17A"];
@@ -22,13 +26,20 @@ const EYES = ["#5B4330", "#3E5A4E", "#4C5F78", "#6E5634"];
 
 /** Vaste gezichten voor de bekende personages, naar hun borstbeelden. */
 const KNOWN: Record<string, Face> = {
-  cato: { skin: 1, hair: 3, style: "wild", wd: 15, jaw: 11, nose: 1.1, hook: 0.3, brow: 1.4, frown: 1, mouth: 4.5, smile: -1.2, eye: 1, heavy: 0, stubble: 0.35, greyAt: 50 },
-  pompeius: { skin: 4, hair: 4, style: "kuif", wd: 17.5, jaw: 15, nose: 0.8, hook: 0, brow: 0.9, frown: 0, mouth: 4.2, smile: 0.6, eye: 0, heavy: 0.6, greyAt: 48 },
-  crassus: { skin: 2, hair: 5, style: "kort", wd: 17, jaw: 15.5, nose: 1.15, hook: 0.6, brow: 1, frown: 0.4, mouth: 5.2, smile: -0.4, eye: 0, heavy: 1, greyAt: 45 },
+  // Cato naar de bronzen buste uit Volubilis: dik, onrustig haar, een smal streng gezicht, rechte neus en smalle lippen.
+  // In 49 v.Chr. liet hij zich uit rouw om de burgeroorlog niet meer scheren.
+  cato: { skin: 1, hair: 3, style: "wild", wd: 14.6, jaw: 10.6, nose: 1.2, hook: 0.2, brow: 1.3, frown: 1, mouth: 4.1, smile: -1, eye: 1, heavy: 0, stubble: 0.3, greyAt: 50, long: 2.5, deep: 0.5, hollow: 0.5 },
+  // Pompeius naar de buste in Kopenhagen: een breed, vlezig gezicht, kleine ogen, een korte neus,
+  // een klein mondje en de opstaande lok boven het voorhoofd waarmee hij op Alexander de Grote wilde lijken.
+  pompeius: { skin: 4, hair: 4, style: "kuif", wd: 17.8, jaw: 16, nose: 0.85, hook: 0, brow: 0.8, frown: 0.2, mouth: 3.5, smile: 0.5, eye: 0, heavy: 0.9, greyAt: 50, eyeSize: 0.78, lined: 0.3 },
+  // Crassus naar de buste in het Louvre: zwaar en hoekig, kortgeknipt dunner wordend haar, diepe rimpels en een brede, neergetrokken mond.
+  crassus: { skin: 2, hair: 5, style: "kort", wd: 17, jaw: 15.5, nose: 1.15, hook: 0.6, brow: 1, frown: 0.7, mouth: 5.4, smile: -0.7, eye: 0, heavy: 1, greyAt: 40, deep: 0.5, lined: 0.6 },
   // Cicero naar de marmeren buste (Musei Capitolini): hoog, wijkend voorhoofd met kort naar voren gekamd haar,
   // diepliggende ogen, een lange sterke neus, ingevallen wangen met diepe groeven en een smalle mond.
   cicero: { skin: 0, hair: 2, style: "inham", wd: 14.8, jaw: 10.6, nose: 1.45, hook: 0.7, brow: 0.6, frown: 0.6, mouth: 4.1, smile: -0.5, eye: 0, heavy: 0, mole: true, greyAt: 40, long: 4, deep: 1, hollow: 1, lined: 0.55 },
-  caesar: { skin: 0, hair: 2, style: "kaal", wd: 14.5, jaw: 10.5, nose: 1.25, hook: 0.8, brow: 0.9, frown: 0.2, mouth: 4.8, smile: 0.3, eye: 3, heavy: 0, greyAt: 50 },
+  // Caesar naar de buste uit Tusculum: een mager, benig gezicht, hoog voorhoofd met dun haar dat naar voren is gekamd,
+  // uitstekende jukbeenderen, diepe groeven, smalle lippen met een lichte glimlach en een lange, pezige hals.
+  caesar: { skin: 0, hair: 2, style: "kam", wd: 14.3, jaw: 10.2, nose: 1.35, hook: 0.8, brow: 0.7, frown: 0.3, mouth: 4.4, smile: 0.4, eye: 3, heavy: 0, greyAt: 46, long: 3.5, deep: 0.6, hollow: 0.8, lined: 0.5, neck: 1 },
   clodius: { skin: 4, hair: 0, style: "krul", wd: 15, jaw: 12.5, nose: 0.95, hook: 0, brow: 1, frown: 0, mouth: 4.6, smile: 1.1, eye: 1, heavy: 0, stubble: 0.25, greyAt: 60 },
   catilina: { skin: 3, hair: 3, style: "kort", wd: 14, jaw: 10, nose: 1.15, hook: 0.3, brow: 1.3, frown: 0.8, mouth: 4.3, smile: -0.3, eye: 0, heavy: 0, stubble: 0.3, greyAt: 50 },
 };
@@ -90,8 +101,9 @@ export function Portrait({ look, sex = "m", age, who, tint = "#E8DCC4", dead, ra
     C${cx + 9} ${capTop} ${cx + wd + 2.5} ${capTop + 4} ${cx + wd + 1.2} ${eyeY + 1}
     C${cx + wd - 0.5} ${eyeY - 8} ${cx + 8} ${eyeY - 13 + drop} ${cx} ${eyeY - 13 + drop} C${cx - 8} ${eyeY - 13 + drop} ${cx - wd + 0.5} ${eyeY - 8} ${cx - wd - 1.2} ${eyeY + 1}Z`;
   const eye = (side: -1 | 1) => {
-    const x = cx + side * 6.8, y = eyeY, w = child ? 4.2 : 3.8;
-    const lid = 2.9 - deep * 0.9;
+    const es = child ? 1 : f.eyeSize ?? 1;
+    const x = cx + side * 6.8, y = eyeY, w = (child ? 4.2 : 3.8) * es;
+    const lid = (2.9 - deep * 0.9) * es;
     return (
       <g key={side}>
         {deep > 0 && <>
@@ -141,6 +153,11 @@ export function Portrait({ look, sex = "m", age, who, tint = "#E8DCC4", dead, ra
       {/* hals */}
       <path d={`M${cx - 7.5} ${chin - 8} L${cx - 8} ${child ? 95 : 90} Q${cx} ${child ? 99 : 95} ${cx + 8} ${child ? 95 : 90} L${cx + 7.5} ${chin - 8}Z`} fill={skinD} />
       <path d={`M${cx - 7} ${chin - 1} Q${cx} ${chin + 4} ${cx + 7} ${chin - 1}`} fill={skinDD} opacity=".35" />
+      {!child && (f.neck ?? 0) > 0 && <g fill="none" stroke={skinDD} strokeWidth="0.7" strokeLinecap="round" opacity={0.55 * f.neck!}>
+        {/* pezen en plooien in de hals */}
+        <path d={`M${cx - 4.5} ${chin + 1} Q${cx - 3.2} ${chin + 6} ${cx - 1.2} ${chin + 10}`} /><path d={`M${cx + 4.5} ${chin + 1} Q${cx + 3.2} ${chin + 6} ${cx + 1.2} ${chin + 10}`} />
+        <path d={`M${cx - 6} ${chin + 4.5} Q${cx} ${chin + 6.5} ${cx + 6} ${chin + 4.5}`} />
+      </g>}
       {/* oren */}
       <ellipse cx={cx - wd + 0.3} cy={eyeY + 2.5} rx="2.6" ry="5" fill={skinD} />
       <ellipse cx={cx + wd - 0.3} cy={eyeY + 2.5} rx="2.6" ry="5" fill={skinD} />
@@ -184,9 +201,24 @@ export function Portrait({ look, sex = "m", age, who, tint = "#E8DCC4", dead, ra
       <path d={`M${cx - f.mouth * 0.6} ${my + 1.6 - hollow * 0.4} Q${cx} ${my + 3.4 - hollow * 1} ${cx + f.mouth * 0.6} ${my + 1.6 - hollow * 0.4}`} fill="none" stroke={male ? skinD : "#C9727A"} strokeWidth="0.9" opacity=".6" strokeLinecap="round" />
       {/* haar */}
       {style === "kort" && <><path d={cap(0)} fill={hair} />{[-9, -5, -1, 3, 7].map((x, i) => <path key={i} d={`M${cx + x} ${eyeY - 14} q1.6 2.6 0.6 5.2`} stroke={hairD} strokeWidth="1.1" fill="none" strokeLinecap="round" />)}</>}
-      {style === "wild" && <><path d={cap(1)} fill={hair} />{[-10, -6, -2, 2, 6, 10].map((x, i) => <path key={i} d={`M${cx + x} ${eyeY - 14} l${i % 2 ? 2 : -1.5} 5`} stroke={hair} strokeWidth="2.4" strokeLinecap="round" />)}</>}
+      {style === "wild" && <><path d={cap(1)} fill={hair} />
+        {/* dikke, onrustige lokken die alle kanten op krullen */}
+        {[-10, -7, -4, -1, 2, 5, 8, 11].map((x, i) => <path key={`w${i}`} d={`M${cx + x - 1} ${capTop + 4 + (i % 3)} q${i % 2 ? 2.4 : -2} 2.2 ${i % 2 ? 0.6 : 1} 4.6`} stroke={shade(hair, 0.28)} strokeWidth="0.8" fill="none" strokeLinecap="round" opacity=".8" />)}{[-10, -6, -2, 2, 6, 10].map((x, i) => <path key={i} d={`M${cx + x} ${eyeY - 14} l${i % 2 ? 2 : -1.5} 5`} stroke={hair} strokeWidth="2.4" strokeLinecap="round" />)}</>}
       {style === "krul" && <><path d={cap(-1)} fill={hair} />{Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (0.05 + (i / 10) * 0.9); return <circle key={i} cx={cx - Math.cos(a) * (wd + 0.5)} cy={eyeY - 11 - Math.sin(a) * 13 + (i % 2) * 1.2} r="3.1" fill={i % 2 ? hair : hairD} />; })}</>}
-      {style === "kuif" && <><path d={cap(-1)} fill={hair} /><path d={`M${cx - 6} ${eyeY - 14} C${cx - 4} ${eyeY - 22} ${cx + 3} ${eyeY - 24} ${cx + 6} ${eyeY - 17} C${cx + 3} ${eyeY - 19} ${cx - 1} ${eyeY - 18} ${cx - 6} ${eyeY - 14}Z`} fill={hairD} /></>}
+      {style === "kuif" && <><path d={cap(-1)} fill={hair} />
+        {/* anastole: boven het midden van het voorhoofd staat het haar op en valt naar links en rechts opzij, als bij Alexander */}
+        <path d={`M${cx - 3.2} ${eyeY - 14.5} C${cx - 4.6} ${eyeY - 19} ${cx - 3} ${eyeY - 25.5} ${cx + 1.5} ${eyeY - 27} C${cx + 4.5} ${eyeY - 27.6} ${cx + 6.5} ${eyeY - 25.5} ${cx + 6} ${eyeY - 23.5} C${cx + 3.5} ${eyeY - 25} ${cx + 1} ${eyeY - 23} ${cx + 1.4} ${eyeY - 19} L${cx + 2.6} ${eyeY - 14.5}Z`} fill={shade(hair, 0.1)} stroke={hairD} strokeWidth="0.7" />
+        <path d={`M${cx - 1.2} ${eyeY - 15.5} C${cx - 2.4} ${eyeY - 19.5} ${cx - 1} ${eyeY - 24} ${cx + 2.5} ${eyeY - 25.6}`} stroke={hairD} strokeWidth="0.6" fill="none" strokeLinecap="round" />
+        {[-1, 1].map((s) => <path key={`k${s}`} d={`M${cx + s * 1.2} ${eyeY - 15} C${cx + s * 2} ${eyeY - 21} ${cx + s * 7} ${eyeY - 22} ${cx + s * 11} ${eyeY - 17}`} stroke={hairD} strokeWidth="1" fill="none" strokeLinecap="round" />)}
+        {[-1, 1].map((s) => <path key={`l${s}`} d={`M${cx + s * 2.5} ${eyeY - 14} C${cx + s * 4} ${eyeY - 18} ${cx + s * 8} ${eyeY - 18} ${cx + s * 10.5} ${eyeY - 13.5}`} stroke={hairD} strokeWidth="0.8" fill="none" strokeLinecap="round" opacity=".8" />)}
+      </>}
+      {style === "kam" && <>
+        {/* dun haar dat van de kruin naar voren is gekamd over een hoog voorhoofd, met kale slapen (Caesar) */}
+        <path d={`M${cx - wd - 1.2} ${eyeY} C${cx - wd - 2.5} ${capTop + 4} ${cx - 9} ${capTop} ${cx} ${capTop} C${cx + 9} ${capTop} ${cx + wd + 2.5} ${capTop + 4} ${cx + wd + 1.2} ${eyeY}
+          C${cx + wd - 0.2} ${eyeY - 6} ${cx + wd - 1.4} ${eyeY - 14} ${cx + wd - 4.6} ${eyeY - 22} Q${cx + 4} ${eyeY - 22.5} ${cx} ${eyeY - 19.5}
+          Q${cx - 4} ${eyeY - 22.5} ${cx - wd + 4.6} ${eyeY - 22} C${cx - wd + 1.4} ${eyeY - 14} ${cx - wd + 0.2} ${eyeY - 6} ${cx - wd - 1.2} ${eyeY}Z`} fill={hair} opacity=".72" />
+        {[-8.5, -6, -3.5, -1, 1.5, 4, 6.5, 9].map((x, i) => <path key={`k${i}`} d={`M${cx + x * 0.6} ${capTop + 2.2} Q${cx + x * 0.85} ${capTop + 4} ${cx + x - 0.6} ${eyeY - 19.6 - Math.abs(x) * 0.28 + (i % 2) * 0.6}`} stroke={hairD} strokeWidth="0.7" fill="none" strokeLinecap="round" opacity=".85" />)}
+      </>}
       {style === "inham" && <>
         {/* wijkende haarlijn: hoog voorhoofd met inhammen bij de slapen, korte lokken naar voren gekamd */}
         <path d={`M${cx - wd - 1.2} ${eyeY} C${cx - wd - 2.5} ${capTop + 4} ${cx - 9} ${capTop} ${cx} ${capTop} C${cx + 9} ${capTop} ${cx + wd + 2.5} ${capTop + 4} ${cx + wd + 1.2} ${eyeY}
