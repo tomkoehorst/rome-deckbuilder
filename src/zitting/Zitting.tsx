@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Curia3D from "./Curia3D";
 import { FoeTurn, type Beat } from "./FoeTurn";
+import { useMuziek } from "../audio/MuziekKnop";
+import { slot, spanning } from "../audio/muziek";
 import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
@@ -377,6 +379,13 @@ export function Session({ s, dispatch, hints, end, title }: {
   const [revealed, setRevealed] = useState(() => s.phase === "end");
   useEffect(() => { if (s.phase !== "end") setRevealed(false); }, [s.phase]);
   const revealing = s.phase === "end" && !narrating && !revealed;
+  // Muziek: de zaal (of het Forum bij een proces), de telling, en daarna een zege- of klaaglied
+  useMuziek(revealing ? "stemming" : s.phase === "end" ? null : s.sc.venue === "forum" ? "proces" : "senaat");
+  useEffect(() => {
+    const t = s.rounds > 1 ? (s.round - 1) / (s.rounds - 1) : 1;
+    spanning(s.phase === "prep" ? 0 : Math.min(1, t * 0.75 + s.scandal * 0.08));
+  }, [s.phase, s.round, s.rounds, s.scandal]);
+  const onthul = () => { setRevealed(true); if (s.result) slot(s.result.won); };
   // Nieuw getrokken kaarten worden gedeeld; onthoud welke al op tafel lagen
   const dealt = React.useRef(new Set<number>());
   const dealIdx = new Map<number, number>();
@@ -420,7 +429,7 @@ export function Session({ s, dispatch, hints, end, title }: {
       <div ref={stage} className="mt-4 scroll-mt-2">
         <Curia3D s={s} pickable={need === "group" && !narrating} onPick={(id) => pickGroup(id)} beat={narrating ? beat : null} narrated>
           {narrating ? <FoeTurn key={s.foeTurn!.round} s={s} onBeat={setBeat} onDone={doneNarrating} />
-            : revealing ? <VoteReveal s={s} onDone={() => setRevealed(true)} />
+            : revealing ? <VoteReveal s={s} onDone={onthul} />
             : fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}
         </Curia3D>
       </div>

@@ -1,6 +1,7 @@
 // Eén leven: de campagne-interface. Een grote 3D-kaart met daarover de HUD, panelen en gebeurtenissen.
 // Confrontaties (senaat, proces, verkiezing) worden met de Zitting-engine uitgespeeld.
 import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { MuziekKnop, useMuziek } from "../audio/MuziekKnop";
 import { CARDS, effectText, isUpgraded, newGame, reduce, type Action, type State } from "../zitting/logic";
 import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
 import { CardFace, Session, Tag } from "../zitting/Zitting";
@@ -1154,6 +1155,9 @@ export default function Campaign({ initial, onState }: { initial: Saved | null; 
     return () => { document.body.style.overflow = prev; };
   }, [showForum, inGame]);
   const ctl: MapCtl = { mode, setMode, backend, err, fly, tab, setTab, openForum };
+  // Muziek: hymne bij het maken van je personage, reislied op de kaart, stadsmuziek op het Forum.
+  // Een zitting kiest zelf haar muziek zolang ze open is.
+  useMuziek(create ? "titel" : showForum ? "forum" : "kaart");
   return (
     <>
       <div className={`fixed inset-x-0 top-0 bg-[#E8DCC4] ${create ? "bottom-0" : "h-[58dvh] min-h-[340px] lg:bottom-0 lg:h-auto"} ${inGame ? "invisible" : ""}`}
@@ -1164,6 +1168,7 @@ export default function Campaign({ initial, onState }: { initial: Saved | null; 
       </div>
       {create ? <CreateScreen s={s} d={d} /> : <WorldScreen s={s} d={d} forceWebGL={gl} toggleGl={toggleGl} ctl={ctl} />}
       {showForum && <ForumView w={s.world!} d={d} active={!inGame} forceWebGL={gl} onClose={closeForum} />}
+      <MuziekKnop />
     </>
   );
 }

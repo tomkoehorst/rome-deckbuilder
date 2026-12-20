@@ -5,6 +5,7 @@ import {
   type Bonus, type Option, type Pro,
 } from "./proloog";
 import { Session, Tag } from "./Zitting";
+import { MuziekKnop, useMuziek } from "../audio/MuziekKnop";
 
 export type Saved = { v: 3; mode: "pro" | "trial" | "senate"; pro: Pro; game: State | null; hints: boolean };
 type AppAct =
@@ -177,17 +178,18 @@ export default function App({ initial, onState }: { initial: Saved | null; onSta
   const [s, d] = useReducer(appReduce, null, () => (initial?.v === 3 ? initial : fresh()));
   useEffect(() => onState(s), [s, onState]);
   useEffect(() => { window.scrollTo(0, 0); }, [s.mode, s.pro.step]);
+  useMuziek("titel");
   const dispatch = (a: Action) => d({ t: "GAME", a });
+  let body: React.ReactNode;
   if (s.mode === "trial" && s.game) {
-    return <Session s={s.game} dispatch={dispatch} hints={s.hints}
+    body = <Session s={s.game} dispatch={dispatch} hints={s.hints}
       end={<button className="btn" onClick={() => d({ t: "FINISH_TRIAL" })}>Verder met je leven</button>} />;
-  }
-  if (s.mode === "senate" && s.game) {
-    return <Session s={s.game} dispatch={dispatch} hints={false}
+  } else if (s.mode === "senate" && s.game) {
+    body = <Session s={s.game} dispatch={dispatch} hints={false}
       end={<>
         <button className="btn" onClick={() => d({ t: "RETRY_SENATE" })}>Zitting opnieuw</button>
         <button className="btn-ghost" onClick={() => d({ t: "NEW_LIFE" })}>Nieuw leven</button>
       </>} />;
-  }
-  return <ProScreen s={s} d={d} />;
+  } else body = <ProScreen s={s} d={d} />;
+  return <>{body}<MuziekKnop /></>;
 }
