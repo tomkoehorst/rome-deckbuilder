@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { execSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const globals = { react: "React", "react-dom/client": "ReactDOM" };
 const globalPlugin = {
@@ -43,9 +43,12 @@ writeFileSync("dist-campaign/index.html", `<!DOCTYPE html>
 <div id="root"><p style="padding:24px;font:16px Nunito,sans-serif">Rome wordt geladen…</p></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
+<script>window.__forumTextureBase = "assets/textures/";</script>
 <script type="module">${js}</script>
 </body>
 </html>
 `);
 copyFileSync("public/terrain.json", "dist-campaign/terrain.json");
+// gescande texturen voor het Forum (Poly Haven, CC0)
+cpSync("forum/assets/textures", "dist-campaign/assets/textures", { recursive: true });
 console.log("built", (js.length / 1024).toFixed(0), "KB js");

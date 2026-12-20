@@ -4,6 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import * as TX from './textures.js';
+import { applyScan } from './scanned.js';
 
 function std(params) {
   const m = new THREE.MeshStandardMaterial(params);
@@ -23,7 +24,7 @@ export class Materials {
     if (this.cache.has(key)) return this.cache.get(key);
     const def = this.defs[key];
     if (!def) { console.warn('onbekend materiaal', key); return this.get('marble'); }
-    const m = def();
+    const m = applyScan(def(), key); // gescande textuur erover zodra die geladen is
     m.name = key;
     this.cache.set(key, m);
     return m;
