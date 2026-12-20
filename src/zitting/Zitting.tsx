@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Curia3D from "./Curia3D";
+import { FoeTurn, type Beat } from "./FoeTurn";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
   canPlay, effectText, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
@@ -354,6 +355,16 @@ export function Session({ s, dispatch, hints, end, title }: {
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
   }, []);
 
+  // De beurt van de tegenstander naspelen zodra er een nieuwe is (niet bij het openen van een opgeslagen spel)
+  const [shown, setShown] = useState(() => s.foeTurn?.round ?? 0);
+  const [beat, setBeat] = useState<Beat | null>(null);
+  const stage = React.useRef<HTMLDivElement>(null);
+  const narrating = !!s.foeTurn && s.foeTurn.round !== shown;
+  useEffect(() => {
+    if (narrating) stage.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }, [narrating]);
+  const doneNarrating = () => { setShown(s.foeTurn?.round ?? 0); setBeat(null); };
+
   const selCard = useMemo(() => (sel ? CARDS[s.hand.find((c) => c.uid === sel.uid)?.id ?? ""] ?? null : null), [sel, s.hand]);
   const need = selCard && sel ? needsTarget(selCard, sel.mode) : null;
   const tip = hints ? coachTip(s, sel, selCard, need, seen) : null;
@@ -383,7 +394,11 @@ export function Session({ s, dispatch, hints, end, title }: {
         <Clock s={s} />
       </header>
 
-      <div className="mt-4"><Curia3D s={s} pickable={need === "group"} onPick={(id) => pickGroup(id)} /></div>
+      <div ref={stage} className="mt-4 scroll-mt-2">
+        <Curia3D s={s} pickable={need === "group" && !narrating} onPick={(id) => pickGroup(id)} beat={narrating ? beat : null} narrated>
+          {narrating ? <FoeTurn key={s.foeTurn!.round} s={s} onBeat={setBeat} onDone={doneNarrating} /> : null}
+        </Curia3D>
+      </div>
       <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} /></div>
 
       {tip && (

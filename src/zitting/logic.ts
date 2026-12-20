@@ -166,6 +166,13 @@ export type CardInst = { uid: number; id: string };
 export type Phase = "prep" | "play" | "end";
 export type LogLine = { text: string; tone?: "good" | "bad" | "note" };
 
+/** Eén moment uit de beurt van de tegenstander, om na te spelen als animatie. */
+export type FoeHit = { group: GroupId; before: number; after: number; absorbed: number };
+export type FoeStep = {
+  kind: Intent["kind"] | "cancelled" | "backbench";
+  title: string; text: string; hits: FoeHit[];
+};
+
 export type State = {
   v: 2; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
   round: number; rounds: number;
@@ -178,6 +185,7 @@ export type State = {
   prepOffer: string[]; prepPicked: string[];
   log: LogLine[];
   result?: { you: number; cato: number; abstain: number; won: boolean };
+  foeTurn?: { round: number; steps: FoeStep[] };   // wat de tegenstander net deed
 };
 
 const AP = 3, HAND = 5;
@@ -271,17 +279,21 @@ export function intentText(s: State, it: Intent): string {
   }
 }
 
-function shift(s: State, id: GroupId, amount: number, by: string) {
+function shift(s: State, id: GroupId, amount: number, by: string): FoeHit {
   const g = groupOf(s, id);
+  const before = g.lean;
+  let absorbed = 0;
   if (amount < 0 && g.pledge > 0) {
-    const absorbed = Math.min(g.pledge, -amount);
+    absorbed = Math.min(g.pledge, -amount);
     g.pledge -= absorbed; amount += absorbed;
     if (absorbed) s.log.push({ text: `${g.name}: toezegging vangt ${absorbed} op.`, tone: "note" });
   }
-  if (!amount) return;
-  const before = g.lean; g.lean = clamp(g.lean + amount);
-  const d = g.lean - before;
-  if (d) s.log.push({ text: `${by}: ${g.name} ${d > 0 ? "+" : ""}${d}.`, tone: d > 0 ? "good" : "bad" });
+  if (amount) {
+    g.lean = clamp(g.lean + amount);
+    const d = g.lean - before;
+    if (d) s.log.push({ text: `${by}: ${g.name} ${d > 0 ? "+" : ""}${d}.`, tone: d > 0 ? "good" : "bad" });
+  }
+  return { group: id, before, after: g.lean, absorbed };
 }
 
 function startRound(s: State) {
@@ -391,22 +403,31 @@ export function reduce(prev: State, a: Action): State {
     case "END_TURN": {
       if (s.phase !== "play") return prev;
       s.discard.push(...s.hand); s.hand = [];
+      const steps: FoeStep[] = [];
       for (const it of s.intents) {
-        if (it.cancelled) continue;
-        if (it.kind === "speech") shift(s, it.target, -it.amount, `${cap(s.sc.foe)}, ${it.title.toLowerCase()}`);
-        else if (it.kind === "glare") for (const t of it.targets) shift(s, t, -1, `Strenge blik van ${s.sc.foe}`);
+        const text = intentText(s, it);
+        if (it.cancelled) { steps.push({ kind: "cancelled", title: it.title, text, hits: [] }); continue; }
+        const step: FoeStep = { kind: it.kind, title: it.title, text, hits: [] };
+        if (it.kind === "speech") step.hits.push(shift(s, it.target, -it.amount, `${cap(s.sc.foe)}, ${it.title.toLowerCase()}`));
+        else if (it.kind === "glare") for (const t of it.targets) step.hits.push(shift(s, t, -1, `Strenge blik van ${s.sc.foe}`));
         else if (it.kind === "filibuster") { s.apNext = AP - 1; s.log.push({ text: `${cap(s.sc.foe)} houdt het woord: volgende beurt heb je 1 Auctoritas minder.`, tone: "bad" }); }
         else if (it.kind === "expose") {
           const n = Math.floor(s.scandal / 2);
           s.log.push({ text: `${cap(s.sc.foe)} onthult je praktijken in de wandelgang.`, tone: "bad" });
-          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -n, "Onthulling");
+          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") step.hits.push(shift(s, g.id, -n, "Onthulling"));
         }
+        steps.push(step);
       }
       // De achterbank volgt wie op dat moment wint
       if (s.groups.some((g) => g.id === "twijfelaars")) {
         const others = tally(s.groups.filter((g) => g.id !== "twijfelaars"));
-        if (others.you !== others.cato) shift(s, "twijfelaars", others.you > others.cato ? 1 : -1, "De achterbank volgt de winnaar");
+        if (others.you !== others.cato) {
+          const up = others.you > others.cato;
+          const hit = shift(s, "twijfelaars", up ? 1 : -1, "De achterbank volgt de winnaar");
+          if (hit.after !== hit.before) steps.push({ kind: "backbench", title: "De achterbank kiest kant", text: up ? "Ze schuiven op naar jou: jij hebt de meeste stemmen." : `Ze schuiven op naar ${s.sc.foe}: hij heeft de meeste stemmen.`, hits: [hit] });
+        }
       }
+      s.foeTurn = { round: s.round, steps };
       if (s.round >= s.rounds) {
         const t = tally(s.groups);
         s.result = { ...t, won: t.you > t.cato };
