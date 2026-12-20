@@ -5,6 +5,10 @@ import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
 import { startDeck, rewardOptions, MIN_DECK } from "./deck";
 import { CARDS } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
+import {
+  ensurePolitics, initPolitics, politicsCards, politicsQueue, politicsEvent, politicsChoice, politicsResolve, politicsTrial, politicsYear,
+  politicsScore, accuserFor, accuseAt, addVirtue, rewardBias, promiseOnMarriage, makePromise, shiftPartyPublic, type Politics,
+} from "./politics";
 
 export type Faction = "opt" | "pop" | "mil";
 export const FACTION_LABEL: Record<Faction, string> = { opt: "Optimaat", pop: "Populaar", mil: "Generaal" };
@@ -120,13 +124,14 @@ export type PlayerState = {
 };
 
 export type Encounter =
-  | { kind: "senate"; law: string; foe: string; source: string }
+  | { kind: "senate"; law: string; foe: string; source: string; side?: "voor" | "tegen" }
   | { kind: "trial"; role: "prosecute" | "defend" | "tutorial"; who: string; source: string }
   | { kind: "election"; office: Office; foe: string; source: string }
   | { kind: "battle"; prov: string; enemy: string; str: number; source: string; conquer: boolean };
 
 export type EventChoice = { id: string; label: string; detail: string; disabled?: string };
-export type ActiveEvent = { id: string; title: string; text: string; choices: EventChoice[]; who?: string };
+/** kind: een keerpunt uit de geschiedenis, een stemming van de facties of een belofte die wordt opgeëist. */
+export type ActiveEvent = { id: string; title: string; text: string; choices: EventChoice[]; who?: string; kind?: "keerpunt" | "stemming" | "belofte" };
 
 export type News = { year: number; text: string; tone?: "good" | "bad" | "note"; prov?: string; who?: string };
 
@@ -146,10 +151,11 @@ export type World = {
   used: Record<string, number>;   // acties die dit jaar al gebruikt zijn
   family: Kin[]; playerKin: string; kinSeq: number;
   estates: string[]; patron: string[]; buildings: { prov: string; kind: BuildKind }[];
-  succession: { from: string; to: string; reason: string } | null;
+  succession: { from: string; to: string; reason: string; inherit?: string[] } | null;
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
   deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
   reward: Reward | null;          // keuze na een gewonnen confrontatie
+  pol?: Politics;                 // facties, deugden, beloften, keerpunten en vetes (zie politics.ts)
 };
 
 /** Na een overwinning: kies 1 van 3 kaarten, en verbeter of schrap daarna één kaart. */
@@ -197,6 +203,7 @@ export function newWorld(seed: number, st: Start): World {
     deck: startDeck(st.skills), reward: null,
   };
   initFamily(w, st.name, st.origin);
+  initPolitics(w, st.origin, st.factio);
   startTurn(w);
   return w;
 }
@@ -219,6 +226,7 @@ export function situationCards(w: World): string[] {
   if (p.spouse && spouseOf(w)?.alive) d.push("huwelijk");
   if (p.office === "consul") d.push("fasces");
   else if (p.office) d.push("praetexta");
+  d.push(...politicsCards(w));
   return d;
 }
 
@@ -382,7 +390,7 @@ export const EVENTS: EventDef[] = [
       { id: "ja", label: "Verdedig Publius", detail: "Oefenproces met uitleg. Winst: +1 Faam." },
       { id: "nee", label: "Sla over, ik ken het spel al", detail: "Je begint zonder extra Faam." },
     ] },
-  { id: "spartacus", title: "Opstand van Spartacus", who: "crassus", once: true, when: (w) => w.year <= 72,
+  { id: "spartacus", title: "Opstand van Spartacus", who: "crassus", once: true, when: () => false, // nu een keerpunt (politics.ts)
     text: () => "Een gladiator uit Capua, Spartacus, heeft een leger van slaven op de been gebracht. Campania brandt. Crassus biedt aan de opstand neer te slaan, als de senaat hem het commando geeft.",
     choices: (w) => [
       { id: "legaat", label: "Dien als legaat in het leger", detail: "Een veldslag tegen Spartacus. Winst: +2 Faam, Crassus waardeert je.", disabled: w.player.loc !== "latium" ? "Je bent niet in Rome" : undefined },
@@ -396,7 +404,7 @@ export const EVENTS: EventDef[] = [
       { id: "tegen", label: "Sluit je aan bij Cato", detail: "Cato +1, Pompeius −2." },
       { id: "weg", label: "Houd je erbuiten", detail: "Niets." },
     ] },
-  { id: "catilina", title: "Een gevaarlijk aanbod", who: "catilina", once: true, when: (w) => w.year <= 66 && w.year >= 63 && alive(w, "catilina"),
+  { id: "catilina", title: "Een gevaarlijk aanbod", who: "catilina", once: true, when: () => false, // nu een keerpunt (politics.ts)
     text: () => "Catilina, verarmd en verbitterd na zijn verloren verkiezingen, nodigt je uit voor een nachtelijke bijeenkomst. Hij belooft schuldkwijtschelding voor het volk en ambten voor zijn vrienden. Het ruikt naar een staatsgreep.",
     choices: () => [
       { id: "mee", label: "Sluit je aan", detail: "+2 Infamia, +60 denarii, de populares zien je als een van hen. Als het uitkomt…" },
@@ -469,15 +477,20 @@ function startTurn(w: World) {
     else { p.loc = "latium"; news(w, `Je termijn als ${OFFICE_LABEL[old]} is voorbij. Je keert terug naar Rome.`, "note"); }
   }
   // Een aanklacht?
-  const accuser = CHARS.find((c) => w.chars[c.id].alive && w.chars[c.id].rel <= -2 && w.chars[c.id].loc === "latium");
-  if (accuser && p.infamia >= 3 && !p.office && rnd(w) < 0.6 + p.infamia * 0.08) w.queue.unshift(`aanklacht:${accuser.id}`);
+  const accuser = accuserFor(w);
+  if (accuser && p.infamia >= accuseAt(w) && !p.office && rnd(w) < 0.6 + p.infamia * 0.08) w.queue.unshift(`aanklacht:${accuser.id}`);
   if (p.denarii < 0) w.queue.push("schulden");
+  // Keerpunten uit de geschiedenis nemen de plaats in van een gewone gebeurtenis
+  const pq = politicsQueue(w);
+  w.queue.push(...pq.front);
   // Eén gebeurtenis per beurt
   const big = w.queue.filter((q) => !/^(opvoeding|aanzoek|adoptie)/.test(q));
   if (!big.length || (big.length === 1 && big[0] === "schulden" && rnd(w) < 0.5)) {
     const pool = EVENTS.filter((e) => e.id !== "pleidooi" && e.id !== "schulden" && !(e.once && w.flags["ev:" + e.id]) && e.when(w));
     if (pool.length) w.queue.push(pick(w, pool).id);
   }
+  // Beloften die worden opgeëist en de stemming van dit jaar
+  w.queue.push(...pq.back);
   if (w.phase !== "province") nextEvent(w);
 }
 
@@ -486,6 +499,9 @@ function nextEvent(w: World) {
   if (!id) { w.event = null; w.phase = "turn"; return; }
   const fam = familyEvent(w, id);
   if (fam) { w.event = fam; w.phase = "event"; return; }
+  const pol = politicsEvent(w, id);
+  if (pol) { w.event = pol; w.phase = "event"; return; }
+  if (pol === null) { nextEvent(w); return; }
   if (id.startsWith("aanklacht:")) {
     const who = id.split(":")[1];
     w.event = { id, who, title: "Een aanklacht", text: `${charDef(who).short} klaagt je aan wegens corruptie. Je Infamia (${w.player.infamia}) maakt je kwetsbaar. Je moet je verdedigen op het forum.`,
@@ -493,7 +509,8 @@ function nextEvent(w: World) {
         { id: "vlucht", label: "Vlucht naar Massilia", detail: "Ballingschap. Je loopbaan is voorbij." }] };
     w.phase = "event"; return;
   }
-  const def = EVENTS.find((e) => e.id === id)!;
+  const def = EVENTS.find((e) => e.id === id);
+  if (!def) { nextEvent(w); return; }
   w.event = { id, who: def.who, title: def.title, text: def.text(w), choices: def.choices(w) };
   w.flags["ev:" + id] = true;
   w.phase = "event";
@@ -504,7 +521,7 @@ export type EncResult = { won: boolean; scandal: number; margin: number };
 
 function infamiaFromScandal(w: World, scandal: number, lines: string[]) {
   const add = scandal >= 5 ? 2 : scandal >= 3 ? 1 : 0;
-  if (add) { w.player.infamia = clamp(w.player.infamia + add, 0, 9); lines.push(`Wat je in de wandelgang deed, lekt uit: +${add} Infamia.`); }
+  if (add) { w.player.infamia = clamp(w.player.infamia + add, 0, 9); lines.push(`Wat je in de wandelgang deed, lekt uit: +${add} Infamia.`); addVirtue(w, "dignitas", -1, lines); }
 }
 
 export function applyRelPublic(w: World, rel: Record<string, number> | undefined, lines: string[]) { applyRel(w, rel, lines); }
@@ -524,11 +541,13 @@ function resolveEncounter(w: World, e: Encounter, r: EncResult) {
   let title = "";
   if (e.kind === "election") {
     title = r.won ? `Gekozen tot ${OFFICE_LABEL[e.office]}` : `Verloren van ${charDef(e.foe).short}`;
-    if (r.won) { takeOffice(w, "player", e.office); p.faam += 1; lines.push(`Je bent ${OFFICE_LABEL[e.office]}. +1 Faam.`); news(w, `Je wordt gekozen tot ${OFFICE_LABEL[e.office]}.`, "good"); }
+    if (r.won) { takeOffice(w, "player", e.office); p.faam += 1; lines.push(`Je bent ${OFFICE_LABEL[e.office]}. +1 Faam.`); if (e.office !== "quaestor") addVirtue(w, "dignitas", 1, lines); news(w, `Je wordt gekozen tot ${OFFICE_LABEL[e.office]}.`, "good"); }
     else { takeOffice(w, e.foe, e.office); lines.push(`${charDef(e.foe).short} wint de verkiezing. Volgende beurt kun je het opnieuw proberen.`); news(w, `${charDef(e.foe).short} wint de verkiezing voor ${OFFICE_LABEL[e.office]}.`, "bad", { who: e.foe }); }
   } else if (e.kind === "senate") {
     const law = LAWS.find((l) => l.id === e.law);
-    if (e.law === "gabinia") {
+    const pt = politicsResolve(w, e, r.won, lines);
+    if (pt) title = pt;
+    else if (e.law === "gabinia") {
       title = r.won ? "De Lex Gabinia is aangenomen" : "De Lex Gabinia is verworpen";
       if (r.won) { w.flags.gabinia = true; p.faam += 1; w.chars.pompeius.power += 2; applyRel(w, { pompeius: 2, cato: -1 }, lines); lines.push("+1 Faam. Pompeius krijgt zijn commando en veegt de zee schoon."); }
       else { applyRel(w, { pompeius: 1 }, lines); lines.push("Pompeius waardeert je inzet toch."); }
@@ -542,6 +561,8 @@ function resolveEncounter(w: World, e: Encounter, r: EncResult) {
         p.faam += f; p.factio = clamp(p.factio + law.reward.factio, -3, 3); p.laws.push(law.id);
         lines.push(`+${f} Faam.${law.reward.factio ? ` Je schuift ${law.reward.factio > 0 ? "richting de populares" : "richting de optimaten"}.` : ""}`);
         applyRel(w, law.reward.rel, lines);
+        addVirtue(w, "dignitas", 1, lines);
+        shiftPartyPublic(w, law.faction === "opt" ? { opt: 1, pop: -1 } : law.faction === "pop" ? { pop: 1, opt: -1 } : { eq: 1, opt: -1 }, lines);
         if (law.id === "imperium") { lines.push("Je krijgt een buitengewoon commando: na je consulaat ben je proconsul met legioenen."); w.flags.imperium = true; }
         news(w, `De senaat neemt jouw ${law.name} aan.`, "good");
       } else { applyRel(w, { [e.foe]: -1 }, lines); lines.push("Je wet sneuvelt. Volgend jaar kun je een andere proberen."); }
@@ -558,9 +579,11 @@ function resolveEncounter(w: World, e: Encounter, r: EncResult) {
         if (c.power >= 8) { c.power -= 3; c.infamia = 0; lines.push(`${charDef(e.who).short} is te machtig om te verbannen, maar verliest veel invloed.`); }
         else { c.alive = false; c.fate = `Verbannen in ${w.year} v.Chr. na jouw aanklacht`; c.office = null; lines.push(`${charDef(e.who).short} gaat in ballingschap. Hij is uit het spel.`); news(w, `${charDef(e.who).short} wordt veroordeeld en verbannen.`, "good", { who: e.who }); }
         for (const o of CHARS) if (o.faction === charDef(e.who).faction && o.id !== e.who && w.chars[o.id].alive) applyRel(w, { [o.id]: -1 }, lines);
-      } else { p.faam = Math.max(0, p.faam - 1); applyRel(w, { [e.who]: -2 }, lines); lines.push("−1 Faam."); }
+      } else { p.faam = Math.max(0, p.faam - 1); applyRel(w, { [e.who]: -2 }, lines); lines.push("−1 Faam."); addVirtue(w, "dignitas", -1, lines); }
     } else {
       title = r.won ? "Vrijgesproken" : "Veroordeeld";
+      politicsTrial(w, e.source, r.won, lines);
+      if (!r.won) addVirtue(w, "dignitas", -2, lines);
       if (r.won) { p.faam += 1; p.infamia = Math.max(0, p.infamia - 2); lines.push("+1 Faam, −2 Infamia: je naam is gezuiverd."); applyRel(w, { [e.who]: -1 }, lines); }
       else if (p.infamia >= 5) { exile(w, `Veroordeeld na een aanklacht van ${charDef(e.who).short}`); return; }
       else { p.faam = Math.max(0, p.faam - 3); p.office = null; p.loc = "latium"; lines.push("−3 Faam en je verliest je ambt."); }
@@ -609,12 +632,15 @@ function resolveBattle(w: World, e: Extract<Encounter, { kind: "battle" }>, t: T
     const loot = t === "verdedig" ? 20 : e.conquer ? 70 : 30;
     p.faam += faam; p.denarii += loot;
     lines.push(`+${faam} Faam, +${loot} denarii buit.`);
+    addVirtue(w, "gloria", e.conquer ? 2 : 1, lines);
+    if (e.source === "spartacus") { w.deck.push("slavenoorlog"); lines.push("Kaart erbij: Veteraan van de slavenoorlog."); }
     if (e.conquer) { w.provs[e.prov].owner = "rome"; w.provs[e.prov].governor = "player"; p.conquests.push(e.prov); lines.push(`${provDef(e.prov).name} wordt een Romeinse provincie.`); news(w, `Je verovert ${provDef(e.prov).name}.`, "good", { prov: e.prov }); }
     if (e.source === "spartacus") applyRel(w, { crassus: 1 }, lines);
     if (t === "aanval" && rnd(w) < 0.25) { p.infamia += 1; lines.push("Je soldaten plunderen genadeloos: +1 Infamia."); }
   } else {
     p.faam = Math.max(0, p.faam - 1);
     lines.push("−1 Faam. Je trekt je terug.");
+    addVirtue(w, "gloria", -1, lines);
     if (theirs - mine > 4 && rnd(w) < 0.35) { lines.push("Een pijl treft je in de schouder. Je herstelt, maar het scheelde weinig."); }
   }
   w.lastResult = { title: won ? `Overwinning op de ${e.enemy}` : `Nederlaag tegen de ${e.enemy}`, lines, good: won };
@@ -632,6 +658,8 @@ function endYear(w: World) {
   if (p.xp >= 2) { p.xp = 0; gainSkill(w, p.lifestyle, 1, "Je leefstijl werpt vrucht af"); }
   // Familie
   familyYear(w);
+  // Facties en deugden
+  politicsYear(w);
   // Je eigen sterfelijkheid
   const myAge = ageOf(p.born, w.year);
   const myRisk = myAge < 40 ? 0.002 : myAge < 48 ? 0.008 : 0.03;
@@ -712,7 +740,7 @@ function endYear(w: World) {
 export function score(w: World) {
   const p = w.player;
   const off = p.was.includes("consul") ? 6 : p.was.includes("praetor") ? 3 : p.was.includes("quaestor") ? 1 : 0;
-  return p.faam * 2 + off * 3 + p.laws.length * 3 + p.conquests.length * 4 + p.victories * 2 - p.infamia * 2 + dynastyScore(w) + w.buildings.length * 2 + w.estates.length;
+  return p.faam * 2 + off * 3 + p.laws.length * 3 + p.conquests.length * 4 + p.victories * 2 - p.infamia * 2 + dynastyScore(w) + w.buildings.length * 2 + w.estates.length + politicsScore(w);
 }
 
 // ---------- de crisis van 49 ----------
@@ -785,6 +813,7 @@ export type WAction =
 
 export function wreduce(prev: World, a: WAction): World {
   const w: World = structuredClone(prev);
+  ensurePolitics(w);
   const p = w.player;
   switch (a.t) {
     case "SELECT": w.selected = a.prov; return w;
@@ -812,6 +841,9 @@ export function wreduce(prev: World, a: WAction): World {
         if (lines.length) w.lastResult = { title: ev.title, lines, good: true };
         nextEvent(w); return w;
       }
+      const pc = politicsChoice(w, ev, a.choice, lines);
+      if (pc === "exile") { if (exile(w, "Gevlucht naar het leger van Catilina")) nextEvent(w); return w; }
+      if (pc) enc = pc;
       if (ev.id.startsWith("aanklacht:")) {
         if (a.choice === "verdedig") enc = { kind: "trial", role: "defend", who: ev.who!, source: ev.id };
         else { if (exile(w, "Gevlucht voor een proces")) nextEvent(w); return w; }
@@ -832,20 +864,24 @@ export function wreduce(prev: World, a: WAction): World {
           else if (a.choice === "verraad") { rel({ cicero: 2, catilina: -3 }); p.faam += 1; w.flags.catilinaVerraden = true; lines.push("+1 Faam. Cicero ontmaskert de samenzwering in de senaat."); }
           break;
         case "graan":
-          if (a.choice === "deel") { p.denarii -= 40; p.faam += 1; p.factio = clamp(p.factio + 1, -3, 3); lines.push("+1 Faam."); }
+          if (a.choice === "deel") { p.denarii -= 40; p.faam += 1; p.factio = clamp(p.factio + 1, -3, 3); lines.push("+1 Faam."); addVirtue(w, "pietas", 1, lines); shiftPartyPublic(w, { pop: 1 }, lines); }
           else { p.faam = Math.max(0, p.faam - 1); p.factio = clamp(p.factio - 1, -3, 3); lines.push("−1 Faam."); }
           break;
         case "huwelijk":
-          if (a.choice !== "nee" && !p.spouse) marry(w, a.choice, lines);
+          if (a.choice !== "nee" && !p.spouse) { marry(w, a.choice, lines); addVirtue(w, "pietas", 1, lines); promiseOnMarriage(w); }
           break;
         case "filosoof":
           if (a.choice === "ja") { p.denarii -= 25; gainSkill(w, p.lifestyle, 1, "Studie"); gainSkill(w, "spreken", 1, "Retorica"); }
           break;
         case "bonadea":
-          if (a.choice === "getuig") { rel({ clodius: -3, cato: 1 }); p.faam += 1; lines.push("+1 Faam."); } else rel({ clodius: 1, cato: -1 });
+          if (a.choice === "getuig") { rel({ clodius: -3, cato: 1 }); p.faam += 1; lines.push("+1 Faam."); addVirtue(w, "pietas", 1, lines); } else rel({ clodius: 1, cato: -1 });
           break;
         case "triumviraat":
-          if (a.choice === "ja") { rel({ pompeius: 2, crassus: 2, caesar: 2, cato: -3 }); w.flags.triumviraat = true; w.tension += 1; }
+          if (a.choice === "ja") {
+            rel({ pompeius: 2, crassus: 2, caesar: 2, cato: -3 }); w.flags.triumviraat = true; w.tension += 1;
+            makePromise(w, "driemanschap", "caesar", "je stemt vóór de landwet van Caesar", 3, { vote: "julia" });
+            lines.push("Caesar rekent erop dat je straks vóór zijn landwet stemt.");
+          }
           else rel({ cato: 1, caesar: -1 });
           break;
         case "clodiusbendes":
@@ -858,7 +894,7 @@ export function wreduce(prev: World, a: WAction): World {
           else { p.faam = Math.max(0, p.faam - 1); lines.push("−1 Faam."); }
           break;
         case "schulden":
-          if (a.choice === "crassus") { p.denarii += 60; rel({ crassus: 1 }); w.flags.schuldCrassus = true; lines.push("+60 denarii."); }
+          if (a.choice === "crassus") { p.denarii += 60; rel({ crassus: 1 }); w.flags.schuldCrassus = true; lines.push("+60 denarii. Over zes jaar wil Crassus 80 terug."); makePromise(w, "lening", "crassus", "80 denarii terugbetalen", 2, { amount: 80 }); }
           else { p.denarii += 40; p.faam = Math.max(0, p.faam - 1); lines.push("+40 denarii, −1 Faam."); }
           break;
         case "rubicon":
@@ -868,7 +904,11 @@ export function wreduce(prev: World, a: WAction): World {
         case "scu": {
           const top = ev.who!;
           if (a.choice === "senaat") enc = { kind: "senate", law: "scu", foe: top, source: "senaat" };
-          else { endingFor(w, "rivaal", w.chars[top].rel >= 1 || rnd(w) < 0.35); return w; }
+          else {
+            // Wie in 51 al voor deze man koos, wordt niet verraden
+            const sided = (top === "caesar" && !!w.flags.kantCaesar) || (top === "pompeius" && !!w.flags.kantSenaat);
+            endingFor(w, "rivaal", sided || w.chars[top].rel >= 1 || rnd(w) < 0.35); return w;
+          }
           break;
         }
       }
@@ -906,7 +946,7 @@ export function wreduce(prev: World, a: WAction): World {
           w.encounter = { kind: "trial", role: "prosecute", who, source: "act" };
           w.phase = "encounter"; break;
         }
-        case "games": p.denarii -= 40; p.faam += 1; p.factio = clamp(p.factio + 1, -3, 3); lines.push("+1 Faam. Het volk juicht je toe in het Circus Maximus."); break;
+        case "games": p.denarii -= 40; p.faam += 1; p.factio = clamp(p.factio + 1, -3, 3); lines.push("+1 Faam. Het volk juicht je toe in het Circus Maximus."); addVirtue(w, "gloria", 1, lines); break;
         case "network": {
           const who = a.target;
           if (!who || !w.chars[who]?.alive) return prev;
@@ -929,6 +969,7 @@ export function wreduce(prev: World, a: WAction): World {
           if (!b || p.denarii < b.cost || w.buildings.some((x) => x.prov === p.loc && x.kind === b.id)) return prev;
           p.denarii -= b.cost; p.faam += b.faam; w.buildings.push({ prov: p.loc, kind: b.id });
           if (b.id === "theater") p.factio = clamp(p.factio + 1, -3, 3);
+          addVirtue(w, b.id === "tempel" ? "pietas" : b.id === "aquaduct" ? "dignitas" : "gloria", 1, lines);
           lines.push(`${b.name} in ${cityOf(p.loc)} draagt voortaan jouw naam. +${b.faam} Faam.`); news(w, `Je schenkt ${cityOf(p.loc)} ${b.name.toLowerCase()}.`, "good", { prov: p.loc });
           break;
         }
@@ -937,10 +978,10 @@ export function wreduce(prev: World, a: WAction): World {
           if (p.spouse) return prev;
           const id = a.choice === "ridder" ? null : a.choice ?? null;
           if (id && !brideOptions(w).some((c) => c.id === id)) return prev;
-          marry(w, id, lines); break;
+          marry(w, id, lines); addVirtue(w, "pietas", 1, lines); promiseOnMarriage(w); break;
         }
         case "govern":
-          if (a.choice === "uitpersen") { p.denarii += 70; p.infamia += 1; lines.push("+70 denarii, +1 Infamia. De provincialen vervloeken je naam."); }
+          if (a.choice === "uitpersen") { p.denarii += 70; p.infamia += 1; lines.push("+70 denarii, +1 Infamia. De provincialen vervloeken je naam."); addVirtue(w, "dignitas", -1, lines); shiftPartyPublic(w, { eq: 1 }, lines); }
           else { p.denarii += 25; p.faam += 1; lines.push("+25 denarii, +1 Faam. Je wordt geprezen om je rechtvaardigheid."); }
           break;
         case "campaign": {
@@ -964,7 +1005,7 @@ export function wreduce(prev: World, a: WAction): World {
       if (a.r.won && w.player.alive) {
         // De beloning: de uitkomst verhuist naar het keuzescherm
         const lr = w.lastResult;
-        w.reward = { kind: e.kind, options: rewardOptions(e.kind, ownDeck(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
+        w.reward = { kind: e.kind, options: rewardOptions(e.kind, ownDeck(w), () => rnd(w), rewardBias(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
         w.lastResult = null;
       }
       if (e.source === "act") { w.actions -= 1; w.phase = "turn"; }

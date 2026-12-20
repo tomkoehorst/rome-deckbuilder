@@ -99,6 +99,14 @@ for (let i = 0; i < N; i++) {
   stats.buildings = (stats.buildings ?? 0) + w.buildings.length / N;
   stats.deck = (stats.deck ?? 0) + w.deck.length / N;
   stats.upgraded = (stats.upgraded ?? 0) + w.deck.filter((id) => id.endsWith("+")).length / N;
+  // Diepgang: facties, deugden, keerpunten, beloften en vetes
+  const pol = w.pol!;
+  for (const k of ["opt", "pop", "eq"] as const) stats["factie:" + k] = (stats["factie:" + k] ?? 0) + pol.standing[k] / N;
+  for (const k of ["dignitas", "pietas", "gloria"] as const) stats["deugd:" + k] = (stats["deugd:" + k] ?? 0) + pol.virtues[k] / N;
+  stats.stemmen = (stats.stemmen ?? 0) + pol.votes.length / N;
+  stats.keerpunten = (stats.keerpunten ?? 0) + pol.marks.length / N;
+  stats.vetes = (stats.vetes ?? 0) + pol.feuds.length / N;
+  stats.openBeloften = (stats.openBeloften ?? 0) + pol.promises.length / N;
 }
 console.log("encounters/run", (enc / N).toFixed(1), "winrate", (wins / enc * 100).toFixed(0) + "%");
 console.log(Object.entries(stats).sort().map(([k, v]) => `${k}: ${typeof v === "number" ? +v.toFixed(1) : v}`).join("\n"));

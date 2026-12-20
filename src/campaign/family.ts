@@ -4,6 +4,7 @@ import { SKILLS, type Skill } from "../zitting/proloog";
 import { CARDS } from "../zitting/logic";
 import { inheritDeck } from "./deck";
 import { CHARS, charDef, ageOf, news, rnd, applyRelPublic, type ActiveEvent, type World } from "./world";
+import { inheritPolitics } from "./politics";
 
 export type Kin = {
   id: string; name: string; sex: "m" | "f"; born: number; alive: boolean; fate?: string;
@@ -185,6 +186,7 @@ export function succeed(w: World, fate: string, reason: string): boolean {
   const h = heir(w, 12);
   if (!h) return false;
   w.succession = { from: m.id, to: h.id, reason }; w.flags.opvolging = true;
+  const relBefore = Object.fromEntries(CHARS.map((c) => [c.id, w.chars[c.id].rel]));
   w.playerKin = h.id;
   const leftover = p.denarii;
   p.name = h.name; p.born = h.born; p.alive = true;
@@ -201,6 +203,8 @@ export function succeed(w: World, fate: string, reason: string): boolean {
   p.office = null; p.termEnd = 0; p.was = []; p.loc = "latium"; p.victories = 0;
   p.spouse = null; p.spouseOf = null;
   for (const c of CHARS) w.chars[c.id].rel = Math.trunc(w.chars[c.id].rel / 2);
+  // Vijanden, beloften en het geheugen van de facties gaan over op de erfgenaam
+  w.succession.inherit = inheritPolitics(w, relBefore, h.name);
   for (const pv of Object.values(w.provs)) if (pv.governor === "player") pv.governor = null;
   if (inh.kept.length) news(w, `${h.name} erft uit het familiearchief: ${inh.kept.map((id) => CARDS[id].name).join(", ")}.`, "note");
   news(w, `${h.name} wordt het hoofd van het huis. ${reason[0].toUpperCase() + reason.slice(1)}.`, "note");

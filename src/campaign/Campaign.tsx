@@ -5,7 +5,7 @@ import { CARDS, effectText, isUpgraded, newGame, reduce, type Action, type State
 import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
-  ACTIONS, BUILDS, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
+  ACTIONS, BUILDS, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
   actionsFor, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
@@ -16,6 +16,7 @@ import { createWorldMap, loadTerrain, type MapMode, type MapState, type WorldMap
 import { createForumWalk, type ForumPerson, type ForumMe, type ForumWalk } from "./forumWalk";
 import { DOORS, HAUNTS, SPOTS } from "./forumDoors";
 import { MIN_DECK } from "./deck";
+import { PARTIES, PARTY_IDS, VIRTUES, VIRTUE_IDS, VIRTUE_CARD_AT, VIRTUE_MAX, VALUES, ensurePolitics, memoryOf, voteLine, type Party } from "./politics";
 import { INFO as FORUM_INFO } from "../forumBridge";
 
 setCardNamer((id) => CARDS[id]?.name ?? id);
@@ -407,6 +408,8 @@ function PeoplePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id: s
                   <div className="mt-1 text-xs text-mute">Macht {st.power}{st.infamia > 0 && <span className="text-down"> · Infamia {st.infamia}</span>} · {provDef(st.loc).name}</div>
                   <div className="mt-1 flex flex-wrap gap-1">{c.traits.slice(0, 2).map((t) => <Tag key={t} tone="bg-stone">{t}</Tag>)}</div>
                   {c.card && <div className="mt-1"><Tag tone={st.rel >= 2 ? "bg-sage" : "bg-powder"}>Kaart: {CARDS[c.card].name}</Tag></div>}
+                  {VALUES[c.id] && <div className="mt-1 text-[11px] text-mute">{Object.entries(VALUES[c.id]).map(([v, n]) => `${n > 0 ? "Waardeert" : "Ergert zich aan"} ${VIRTUES[v as keyof typeof VIRTUES].name}`).join(" · ")}</div>}
+                  {ensurePolitics(w).feuds.includes(c.id) && <div className="mt-1"><Tag tone="bg-coral">Vete met je huis</Tag></div>}
                   <button className="mt-1.5 text-xs font-bold underline" onClick={() => { d({ t: "W", a: { t: "SELECT", prov: st.loc } }); fly(st.loc); }}>Toon op de kaart</button>
                 </>
               ) : <p className="mt-1 text-xs italic">{st.fate}</p>}
@@ -507,9 +510,9 @@ function MePanel({ w }: { w: World }) {
         <h4 className="font-bold">Je stapel ({own.length + sit.length} kaarten)</h4>
         <div className="mt-1 flex flex-wrap gap-1">
           {own.map((id, i) => <Tag key={i} tone={isUpgraded(id) ? "bg-powder" : "bg-stone"}>{CARDS[id].name}</Tag>)}
-          {sit.map((id, i) => <Tag key={"s" + i} tone={["huwelijk", "fasces", "praetexta"].includes(id) ? "bg-butter" : "bg-sage"}>{CARDS[id].name}</Tag>)}
+          {sit.map((id, i) => <Tag key={"s" + i} tone={["huwelijk", "fasces", "praetexta"].includes(id) ? "bg-butter" : /^(f_|dignitas|pietas|gloria)/.test(id) ? "bg-lav" : "bg-sage"}>{CARDS[id].name}</Tag>)}
         </div>
-        <p className="mt-1 text-xs text-mute">Grijs: je eigen kaarten. Blauw: verbeterd. Groen: kaarten van vrienden. Geel: je ambt en je huwelijk. Na elke gewonnen confrontatie kies je een nieuwe kaart en kun je er een verbeteren of schrappen.</p>
+        <p className="mt-1 text-xs text-mute">Grijs: je eigen kaarten. Blauw: verbeterd. Groen: kaarten van vrienden. Geel: je ambt en je huwelijk. Lila: je deugden en de steun van facties. Na elke gewonnen confrontatie kies je een nieuwe kaart en kun je er een verbeteren of schrappen.</p>
       </section>
       {(p.laws.length > 0 || p.conquests.length > 0 || p.victories > 0) && (
         <section className="text-sm">
@@ -518,6 +521,101 @@ function MePanel({ w }: { w: World }) {
           {p.victories > 0 && <p>Overwinningen: {p.victories} · legerkracht {armyStrength(w)}</p>}
         </section>
       )}
+    </div>
+  );
+}
+
+// ---------- aanzien: deugden, facties, beloften en keerpunten ----------
+const PCOL: Record<Party, string> = { opt: FCOL.opt, pop: FCOL.pop, eq: GOLD };
+function PartyMeter({ v, color }: { v: number; color: string }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`stand ${v}`}>
+      {[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((x) => (
+        <i key={x} className={`block h-2.5 rounded-sm ${x === 0 ? "w-0.5 bg-ink/40" : "w-3"} ${x < 0 && v <= x ? "bg-coral" : x !== 0 && !(x > 0 && v >= x) ? "bg-stone" : ""}`}
+          style={x > 0 && v >= x ? { background: color } : undefined} />
+      ))}
+    </span>
+  );
+}
+
+function StandingPanel({ w }: { w: World }) {
+  const pol = ensurePolitics(w);
+  const fan = (v: string, sign: number) => CHARS.filter((c) => (VALUES[c.id] as Record<string, number> | undefined)?.[v] === sign).map((c) => c.short);
+  return (
+    <div className="grid gap-4">
+      <section>
+        <h4 className="font-display text-base font-bold">Deugden</h4>
+        <p className="text-xs text-mute">Bij {VIRTUE_CARD_AT} krijg je de kaart van een deugd, vanaf 6 zoeken mensen die haar waarderen je op. Je sterkste deugd bepaalt welke kaarten je na een overwinning vaker ziet.</p>
+        <ul className="mt-2 grid gap-2">
+          {VIRTUE_IDS.map((v) => {
+            const n = pol.virtues[v], likes = fan(v, 1), hates = fan(v, -1);
+            return (
+              <li key={v} className="rounded-2xl bg-bg p-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <b className="font-display">{VIRTUES[v].name}</b>
+                  <span className="flex gap-0.5" aria-label={`${n} van ${VIRTUE_MAX}`}>{Array.from({ length: VIRTUE_MAX }, (_, i) => <i key={i} className={`block h-2.5 w-2.5 rounded-full border border-ink/50 ${i < n ? "bg-ink" : ""} ${i === VIRTUE_CARD_AT - 1 ? "outline outline-2 outline-offset-1 outline-[#D4A537]" : ""}`} />)}</span>
+                </div>
+                <div className="text-xs text-mute">{VIRTUES[v].text}. Groeit door {VIRTUES[v].from}.</div>
+                <div className="mt-1 flex flex-wrap gap-1 text-xs">
+                  <Tag tone={n >= VIRTUE_CARD_AT ? "bg-lav" : "bg-stone"}>Kaart: {CARDS[v].name}{n >= VIRTUE_CARD_AT ? "" : ` (bij ${VIRTUE_CARD_AT})`}</Tag>
+                  {likes.length > 0 && <Tag tone="bg-sage">Gewaardeerd door {likes.join(", ")}</Tag>}
+                  {hates.length > 0 && <Tag tone="bg-peach">Ergert {hates.join(", ")}</Tag>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section>
+        <h4 className="font-display text-base font-bold">Facties</h4>
+        <p className="text-xs text-mute">Elke factie heeft een eigen agenda en onthoudt hoe je stemde. Bij 3 krijg je hun kaart, bij −3 keren ze zich tegen je. Een gunst vergeten ze sneller dan een belediging, ook bij je erfgenaam.</p>
+        <ul className="mt-2 grid gap-2">
+          {PARTY_IDS.map((id) => {
+            const P = PARTIES[id], v = pol.standing[id], mem = memoryOf(w, id);
+            return (
+              <li key={id} className="rounded-2xl bg-bg p-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <b className="flex items-center gap-1.5 font-display"><i className="block h-3 w-3 rounded-sm" style={{ background: PCOL[id] }} />{P.name}</b>
+                  <span className="flex items-center gap-2"><PartyMeter v={v} color={PCOL[id]} /><b className="w-6 text-right">{v > 0 ? `+${v}` : v}</b></span>
+                </div>
+                <div className="text-xs text-mute">Willen: {P.wants} Leiders: {P.leaders.map((c) => charDef(c).short).join(", ")}.</div>
+                <div className="mt-1 text-xs">
+                  {v >= 3 ? <><b>Bondgenoot.</b> {P.friendly} Kaart: {CARDS[P.card].name}.</> : v <= -3 ? <span className="text-down"><b>Vijandig.</b> {P.hostile}</span> : <>Neutraal. Bij 3: kaart {CARDS[P.card].name}.</>}
+                </div>
+                {mem.length > 0 && (
+                  <div className="mt-1.5 border-t border-line pt-1.5 text-xs">
+                    <b>Ze onthouden:</b>
+                    <ul className="mt-0.5 grid gap-0.5">{mem.map((m, i) => <li key={i}>{voteLine(m, id, w)}</li>)}</ul>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section>
+        <h4 className="font-display text-base font-bold">Beloften en vetes</h4>
+        {pol.promises.length === 0 && pol.feuds.length === 0 && <p className="text-xs text-mute">Je bent niemand iets schuldig, en niemand zweert wraak. Nog niet.</p>}
+        <ul className="mt-1 grid gap-1 text-sm">
+          {pol.promises.map((pr) => (
+            <li key={pr.id} className="rounded-xl bg-peach/50 px-3 py-1.5">
+              <b>Aan {charDef(pr.to).short}:</b> {pr.text}
+              <span className="block text-xs text-mute">{pr.kind === "zwijgplicht" ? "Geldt zolang Catilina leeft" : pr.vote ? "Bij de stemming over die wet" : `Wordt opgeëist rond ${yearOf(pr.due)} v.Chr.`}{pr.by !== w.player.name ? ` · beloofd door je vader ${pr.by.split(" ")[0]}` : ""}</span>
+            </li>
+          ))}
+          {pol.feuds.filter((id) => w.chars[id]?.alive).map((id) => (
+            <li key={id} className="rounded-xl bg-coral/40 px-3 py-1.5"><b>Vete met {charDef(id).short}.</b> <span className="text-xs">Gaat over op je erfgenaam.</span></li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h4 className="font-display text-base font-bold">Keerpunten van je huis</h4>
+        {pol.marks.length === 0 ? <p className="text-xs text-mute">Spartacus, Catilina en de Rubicon komen nog. Elke keuze laat een kaart en een herinnering achter.</p> : (
+          <ol className="mt-1 grid gap-1 text-sm">
+            {pol.marks.map((m, i) => <li key={i} className="rounded-xl bg-butter/50 px-3 py-1.5"><span className="mr-2 text-xs font-bold text-mute">{m.year}</span>{m.text}{m.by !== w.player.name ? <span className="text-xs text-mute"> · {m.by.split(" ")[0]}</span> : null}</li>)}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }
@@ -807,7 +905,7 @@ function CreateScreen({ s, d }: { s: Saved; d: (a: Act) => void }) {
   );
 }
 
-type Tab = "prov" | "people" | "fam" | "me" | "news";
+type Tab = "prov" | "people" | "fam" | "aanzien" | "me" | "news";
 
 type MapCtl = { mode: MapMode; setMode: (m: MapMode) => void; backend: string | null; err: string | null; fly: (id: string) => void; tab: Tab; setTab: (t: Tab) => void; openForum: () => void };
 
@@ -851,6 +949,9 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
             <Stat label="Denarii" value={p.denarii} tone={p.denarii < 0 ? "bg-coral/50" : ""} />
             <Stat label="Faam" value={<>{p.faam}{need != null && p.faam < need && <span className="text-xs text-mute">/{need}</span>}</>} hint="Nodig voor ambten" />
             <Stat label="Infamia" value={p.infamia} tone={p.infamia >= 3 ? "bg-coral/50" : ""} hint="Vanaf 3 kunnen vijanden je aanklagen" />
+            <button className="shrink-0 rounded-xl text-left hover:bg-bg" onClick={() => setTab("aanzien")} title="Dignitas, Pietas en Gloria: bij 5 krijg je de kaart van die deugd">
+              <Stat label="Deugden" value={<span className="flex gap-1.5 text-sm">{VIRTUE_IDS.map((v) => <span key={v} className={ensurePolitics(w).virtues[v] >= VIRTUE_CARD_AT ? "" : "text-mute"}>{VIRTUES[v].name[0]}{ensurePolitics(w).virtues[v]}</span>)}</span>} />
+            </button>
             <Stat label="Spanning" value={<span className="flex gap-0.5 pt-1">{Array.from({ length: 6 }, (_, i) => <i key={i} className={`block h-2.5 w-2.5 rounded-full ${i * 2 + 1 < w.tension ? "bg-down" : i * 2 < w.tension ? "bg-coral" : "bg-stone"}`} />)}</span>} hint="Hoe dicht de Republiek bij een burgeroorlog is" />
           </div>
           <div className="pointer-events-auto ml-auto flex items-center gap-2 rounded-2xl bg-panel/95 p-1.5 shadow-lift backdrop-blur">
@@ -884,14 +985,15 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
       {/* Paneel */}
       <aside className="pointer-events-auto relative z-10 bg-bg p-3 lg:absolute lg:bottom-3 lg:right-3 lg:top-[84px] lg:flex lg:w-[400px] lg:flex-col lg:rounded-3xl lg:bg-panel/95 lg:p-0 lg:shadow-lift lg:backdrop-blur">
         <nav className="flex gap-1 rounded-2xl bg-panel p-1 shadow-soft lg:m-3 lg:mb-0 lg:bg-bg lg:shadow-none" role="tablist">
-          {([["prov", "Provincie"], ["people", "Personen"], ["fam", "Familie"], ["me", "Jij"], ["news", "Kroniek"]] as [Tab, string][]).map(([id, l]) => (
-            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex-1 rounded-xl px-1 py-2 text-[13px] font-bold ${tab === id ? "bg-ink text-bg" : ""}`}>{l}</button>
+          {([["prov", "Provincie"], ["people", "Personen"], ["fam", "Familie"], ["aanzien", "Aanzien"], ["me", "Jij"], ["news", "Kroniek"]] as [Tab, string][]).map(([id, l]) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-w-0 flex-1 rounded-xl px-0.5 py-2 text-[12px] font-bold ${tab === id ? "bg-ink text-bg" : ""}`}>{l}</button>
           ))}
         </nav>
         <div className="mt-3 rounded-2xl bg-panel p-3 shadow-soft lg:mt-0 lg:flex-1 lg:overflow-auto lg:rounded-none lg:bg-transparent lg:shadow-none">
           {tab === "prov" && <ProvincePanel w={w} d={d} fly={fly} openForum={ctl.openForum} />}
           {tab === "people" && <PeoplePanel w={w} d={d} fly={fly} />}
           {tab === "fam" && <FamilyPanel w={w} />}
+          {tab === "aanzien" && <StandingPanel w={w} />}
           {tab === "me" && <MePanel w={w} />}
           {tab === "news" && <ChroniclePanel w={w} />}
         </div>
@@ -909,6 +1011,12 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
             </div>
             <p className="mt-3">{from?.fate ?? ""} {w.succession!.reason[0].toUpperCase() + w.succession!.reason.slice(1)}.</p>
             <p className="mt-2 text-sm text-mute">Je speelt verder als {to?.name}, {to ? ageOf(to.born, w.year) : ""} jaar. Hij erft het meeste geld, de landgoederen en de bouwwerken, maar de helft van de faam en de vriendschappen. Zijn loopbaan begint opnieuw.</p>
+            {!!w.succession!.inherit?.length && (
+              <div className="mt-3 rounded-2xl bg-bg p-3">
+                <b className="font-display">Wat hij nog meer erft</b>
+                <ul className="mt-1 grid gap-1 text-sm">{w.succession!.inherit!.map((t, i) => <li key={i}>{t}</li>)}</ul>
+              </div>
+            )}
             <button className="btn mt-4" autoFocus onClick={() => d({ t: "W", a: { t: "ACK" } })}>Verder als {to?.name.split(" ")[0]}</button>
           </Modal>
         );
@@ -926,6 +1034,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
       )}
       {!blocked && w.phase === "event" && ev && (
         <Modal title={ev.title} wide>
+          {ev.kind && <div className="mt-1"><Tag tone={ev.kind === "keerpunt" ? "bg-butter" : ev.kind === "stemming" ? "bg-lav" : "bg-peach"}>{ev.kind === "keerpunt" ? `Keerpunt in de geschiedenis · ${w.year} v.Chr.` : ev.kind === "stemming" ? "Stemming in de senaat · de facties onthouden het" : "Een belofte"}</Tag></div>}
           <div className="mt-2 flex gap-4">
             {(() => {
               const kid = /^(opvoeding|aanzoek):(.+)$/.exec(ev.id)?.[2], k = kid ? kinOf(w, kid) : undefined;
@@ -1007,7 +1116,11 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
 }
 
 export default function Campaign({ initial, onState }: { initial: Saved | null; onState: (s: Saved) => void }) {
-  const [s, d] = useReducer(cReduce, null, () => (initial?.v === 1 ? initial : fresh()));
+  const [s, d] = useReducer(cReduce, null, () => {
+    if (initial?.v !== 1) return fresh();
+    if (initial.world) ensurePolitics(initial.world); // oude spellen kenden nog geen facties en deugden
+    return initial;
+  });
   const [gl, setGl] = useState(readGl);
   useEffect(() => onState(s), [s, onState]);
   const inGame = !!s.game;
