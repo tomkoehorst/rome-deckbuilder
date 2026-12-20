@@ -22,6 +22,8 @@ h1,h2,.cap{font-family:Cinzel,"Times New Roman",serif;letter-spacing:.04em}
 #backend{position:fixed;right:16px;top:14px;color:#fff8e8;font:12px system-ui;background:var(--shade);padding:4px 8px;border-radius:6px}
 #hover{position:fixed;left:0;top:0;pointer-events:none;background:var(--shade);color:#fff3d6;padding:4px 10px;border-radius:6px;font:600 14px Cinzel,serif;white-space:nowrap}
 #near{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:var(--shade);color:#fff3d6;padding:8px 16px;border-radius:999px;font-size:15px;white-space:nowrap}
+#fly{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--shade);color:#fff3d6;padding:8px 16px;border-radius:999px;font-size:15px;white-space:nowrap}
+#fly b{color:#f2c14e}
 #near b{font-family:Cinzel,serif;color:#f2c14e;margin-right:6px}
 #near span{opacity:.85}
 #info{position:fixed;right:16px;top:50px;bottom:220px;width:min(420px,calc(100vw - 32px));overflow-y:auto;background:var(--paper);border-radius:12px;box-shadow:0 10px 40px #000a;padding:22px 24px 18px;border-top:6px solid var(--red)}
@@ -50,7 +52,8 @@ h1,h2,.cap{font-family:Cinzel,"Times New Roman",serif;letter-spacing:.04em}
 <canvas id="scene" tabindex="0"></canvas>
 <div id="hud"><h1>Forum Romanum</h1><p>Zomer 14 n.Chr., het jaar waarin Augustus sterft</p></div>
 <div id="backend">…</div>
-<div id="keys"><b>W</b><b>A</b><b>S</b><b>D</b> lopen · <b>Shift</b> rennen · slepen draait de camera · scrollen zoomt · <b>E</b> of klik: uitleg</div>
+<div id="keys"><b>W</b><b>A</b><b>S</b><b>D</b> lopen · <b>Shift</b> rennen · slepen draait de camera · scrollen zoomt · <b>E</b> of klik: uitleg · <b>F</b> vliegen</div>
+<div id="fly" hidden><b>Vliegen</b> <span id="alt">0</span> m hoog · <b>Spatie</b> omhoog · <b>C</b> omlaag · <b>Shift</b> sneller · <b>F</b> landen</div>
 <canvas id="minimap" width="380" height="380"></canvas>
 <div id="hover" hidden></div>
 <div id="near" hidden></div>
@@ -70,7 +73,7 @@ h1,h2,.cap{font-family:Cinzel,"Times New Roman",serif;letter-spacing:.04em}
     <h2>Forum Romanum</h2>
     <p class="when" id="intro-when"></p>
     <p id="intro-text"></p>
-    <p>Loop met <b>W A S D</b> (Shift om te rennen), sleep met de muis om rond te kijken en klik op een gebouw, of druk <b>E</b> als je ervoor staat, voor wat je ziet en waar we dat van weten.</p>
+    <p>Loop met <b>W A S D</b> (Shift om te rennen), druk <b>F</b> om te vliegen (Spatie omhoog, C omlaag), sleep met de muis om rond te kijken en klik op een gebouw, of druk <b>E</b> als je ervoor staat, voor wat je ziet en waar we dat van weten.</p>
     <details><summary>Over deze reconstructie</summary>
       <p>Plattegrond geschematiseerd, maten afgerond op hele meters. Gebouwen, mensen en beelden zijn modellen op basis van opgravingen en bronnen; onzekere details staan per gebouw vermeld.</p>
       <ul id="about-src"></ul>

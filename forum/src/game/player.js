@@ -34,8 +34,22 @@ export function createCitizen({ tunic = 0xefe9dc, toga = 0xf4f0e6, skin = 0xc68e
     return sh;
   });
 
-  let phase = 0;
-  root.userData.animate = (dt, speed) => {
+  let phase = 0, tilt = 0;
+  // air: null = op de grond, 0..1 = vliegen (mate van vaart), -1 = vallen
+  root.userData.animate = (dt, speed, air = null) => {
+    const want = air === null ? 0 : air < 0 ? 0.25 : 0.25 + air * 1.0;
+    tilt += (want - tilt) * Math.min(1, dt * 5);
+    body.rotation.x = tilt;
+    if (air !== null) {
+      phase += dt * 4;
+      const fl = Math.sin(phase * 2) * 0.05;
+      body.position.set(0, 0.9 - 0.9 * Math.cos(tilt), -0.9 * Math.sin(tilt));
+      if (air < 0) { arms[0].rotation.x = arms[1].rotation.x = -2.6 + Math.sin(phase * 3) * 0.4; legs[0].rotation.x = 0.4; legs[1].rotation.x = -0.3; return; }
+      arms[1].rotation.x = -2.9 + fl; arms[0].rotation.x = -0.2 - fl; // rechterarm vooruit, als een vogel in de wind
+      legs[0].rotation.x = 0.08 + fl; legs[1].rotation.x = -0.08 - fl;
+      return;
+    }
+    body.position.z = 0;
     const k = Math.min(1, speed / 2);
     phase += dt * (3 + speed * 1.6);
     const sw = Math.sin(phase) * 0.6 * k;

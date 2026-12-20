@@ -38,23 +38,35 @@ async function start() {
   const keys = new Set();
   // Toetsen op fysieke positie (e.code), zodat Shift, CapsLock of een ander toetsenbord-
   // layout het loslaten niet kan missen. Bij focusverlies alles los.
-  const CODE = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyR: 'r', KeyE: 'e', ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Escape: 'escape' };
+  const CODE = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyR: 'r', KeyE: 'e', ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Escape: 'escape', KeyF: 'f', Space: 'up', KeyC: 'down' };
   const down = new Map(); // code -> naam
   let lastCode = null, lastTime = 0; // vangnet als een keyup wegvalt (bv. buiten de pagina losgelaten)
   const sync = () => { keys.clear(); for (const k of down.values()) keys.add(k); };
   addEventListener('keydown', e => {
     if (e.target.closest?.('input,textarea')) return;
     const k = CODE[e.code]; if (!k) return;
+    if (k === 'up') e.preventDefault();
     down.set(e.code, k); sync(); lastCode = e.code; lastTime = performance.now();
     if (e.repeat) return;
     if (k === 'escape') { hideInfo(); select(null); }
     if (k === 'e' && nearId) { showInfo(nearId); select(nearId); }
+    if (k === 'f') toggleFly();
   }, true);
   addEventListener('keyup', e => { down.delete(e.code); lastCode = null; if (!e.shiftKey) { down.delete('ShiftLeft'); down.delete('ShiftRight'); } sync(); }, true);
   const releaseAll = () => { down.clear(); keys.clear(); };
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', releaseAll);
   addEventListener('contextmenu', releaseAll);
+
+  // Vliegmodus: F wisselt, Spatie stijgt, C daalt, Shift is sneller. Zonder botsingen;
+  // bij landen val je terug naar de grond en word je uit gebouwen geduwd.
+  let flying = false, vy = 0, airborne = false;
+  const FLY_MAX = 160;
+  function toggleFly() {
+    flying = !flying; vy = 0;
+    if (flying) { airborne = true; pos.y += 1.5; dist = Math.max(dist, 14); }
+    $('fly').hidden = !flying;
+  }
 
   let drag = null, mouse = null;
   canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
@@ -69,7 +81,7 @@ async function start() {
     if (drag && drag.moved < 6) { const id = pick(e.clientX, e.clientY); if (id) { showInfo(id); select(id); } else { hideInfo(); select(null); } }
     drag = null;
   });
-  canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.min(40, Math.max(3, dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.min(flying ? 90 : 40, Math.max(3, dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
   $('info-close').addEventListener('click', () => { hideInfo(); select(null); });
 
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -123,7 +135,7 @@ async function start() {
     if (keys.has('a') || keys.has('arrowleft')) move.sub(right);
     if (keys.has('q')) yaw += dt * 1.8;
     if (keys.has('r')) yaw -= dt * 1.8;
-    const target = move.lengthSq() ? (keys.has('shift') ? 7 : 3.2) : 0;
+    const target = move.lengthSq() ? (flying ? (keys.has('shift') ? 45 : 16) : (keys.has('shift') ? 7 : 3.2)) : 0;
     speed += (target - speed) * Math.min(1, dt * (target ? 8 : 14));
     if (!target && speed < 0.15) speed = 0; // echt stilstaan
     if (move.lengthSq()) {
@@ -134,14 +146,25 @@ async function start() {
     if (speed > 0.01) {
       const dir = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
       let nx = pos.x + dir.x * speed * dt, nz = pos.z + dir.z * speed * dt;
-      const h0 = groundHeightAt(pos.x, pos.z), h1 = groundHeightAt(nx, nz);
-      if (h1 - h0 > speed * dt * 0.5) { nx = pos.x; nz = pos.z; } // te steil
-      const r = resolve(colliders, nx, nz, 0.4);
-      pos.x = Math.max(-200, Math.min(200, r.x)); pos.z = Math.max(-150, Math.min(150, r.z));
+      if (!airborne) {
+        const h0 = groundHeightAt(pos.x, pos.z), h1 = groundHeightAt(nx, nz);
+        if (h1 - h0 > speed * dt * 0.5) { nx = pos.x; nz = pos.z; } // te steil
+        const r = resolve(colliders, nx, nz, 0.4); nx = r.x; nz = r.z;
+      }
+      pos.x = Math.max(-330, Math.min(330, nx)); pos.z = Math.max(-330, Math.min(330, nz));
     }
-    pos.y = groundHeightAt(pos.x, pos.z);
+    const ground = groundHeightAt(pos.x, pos.z);
+    if (flying) {
+      const vt = (keys.has('up') ? 1 : 0) - (keys.has('down') ? 1 : 0);
+      vy += (vt * (keys.has('shift') ? 30 : 12) - vy) * Math.min(1, dt * 6);
+      pos.y = Math.min(ground + FLY_MAX, Math.max(ground + 0.3, pos.y + vy * dt));
+    } else if (airborne) { // vallen na het landen
+      vy -= 22 * dt; pos.y += vy * dt;
+      if (pos.y <= ground) { pos.y = ground; vy = 0; airborne = false; const r = resolve(colliders, pos.x, pos.z, 0.4); pos.x = r.x; pos.z = r.z; }
+    } else pos.y = ground;
     player.position.copy(pos); player.rotation.y = facing;
-    player.userData.animate(dt, speed);
+    player.userData.animate(dt, airborne ? 0 : speed, airborne ? (flying ? Math.min(1, speed / 16) : -1) : null);
+    if (flying) $('alt').textContent = Math.round(pos.y - ground);
 
     // camera volgt soepel
     camTarget.lerp(new THREE.Vector3(pos.x, pos.y + 1.6, pos.z), 1 - Math.exp(-dt * 10));
@@ -151,7 +174,7 @@ async function start() {
     camera.lookAt(camTarget);
 
     // dichtstbijzijnde gebouw
-    let best = null, bd = 7;
+    let best = null, bd = airborne ? 0 : 7;
     for (const L of LAYOUT) { if (!INFO[L.id]) continue; const d = distanceTo(L, pos.x, pos.z); if (d < bd) { bd = d; best = L.id; } }
     if (best !== nearId) { nearId = best; setNear(nearId); }
 
@@ -167,7 +190,7 @@ async function start() {
   $('intro').hidden = false;
   $('intro-go').addEventListener('click', () => { $('intro').hidden = true; canvas.focus(); });
   R.renderer.setAnimationLoop(frame);
-  window.__forum = { get speed() { return speed; }, pos, showInfo, select, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { dist = v; }, keys, setFacing: v => { facing = v; } };
+  window.__forum = { toggleFly, get flying() { return flying; }, get speed() { return speed; }, pos, showInfo, select, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { dist = v; }, keys, setFacing: v => { facing = v; } };
 }
 
 start().catch(err => {
