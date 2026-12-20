@@ -32,6 +32,20 @@ type Npc = {
   pos: THREE.Vector3; tx: number; tz: number; wait: number; facing: number; speed: number;
 };
 
+/** Hoe de bekende Romeinen er als poppetje uitzien, in lijn met hun getekende portret. */
+const KNOWN_LOOK: Record<string, { skin?: number; hair?: number; recede?: number; lean?: number }> = {
+  // Cicero naar zijn buste: bleek, grijzend haar, hoog wijkend voorhoofd, een lange smalle gestalte
+  cicero: { skin: 0xdcae86, hair: 0x7a6a58, recede: 0.55, lean: 0.92 },
+  // Caesar: lang en mager, bleek, dun lichtbruin haar dat terugwijkt
+  caesar: { skin: 0xe0b48c, hair: 0x8a6a4a, recede: 0.45, lean: 0.9 },
+  // Pompeius: breed en gezet, rossig blond haar
+  pompeius: { skin: 0xe8be98, hair: 0x9a6030, lean: 1.12 },
+  // Crassus: zwaar, grijzend kortgeknipt haar
+  crassus: { skin: 0xc9926a, hair: 0x8a8070, recede: 0.2, lean: 1.1 },
+  // Cato: pezig en smal, zwart onrustig haar
+  cato: { skin: 0xd6a47c, hair: 0x1f1a17, lean: 0.93 },
+};
+
 const WORLD_LIMIT = { minX: -150, maxX: 150, minZ: -110, maxZ: 110 };
 
 export async function createForumWalk(host: HTMLElement, overlay: HTMLElement, opts: {
@@ -80,8 +94,18 @@ export async function createForumWalk(host: HTMLElement, overlay: HTMLElement, o
     n.tx = t.x; n.tz = t.z;
   }
   function makeNpc(p: ForumPerson): Npc {
-    const obj = createCitizen({ toga: p.toga ?? 0xf4f0e6, tunic: p.toga ?? 0xefe9dc, border: p.border ?? null, skin: p.skin ?? 0xc68e62, hair: p.hair ?? 0x2b1d14 });
-    obj.scale.setScalar(p.scale ?? 1);
+    const look = KNOWN_LOOK[p.id];
+    const hairColor = look?.hair ?? p.hair ?? 0x2b1d14;
+    const obj = createCitizen({ toga: p.toga ?? 0xf4f0e6, tunic: p.toga ?? 0xefe9dc, border: p.border ?? null, skin: look?.skin ?? p.skin ?? 0xc68e62, hair: hairColor });
+    if (look?.recede) {
+      // wijkende haarlijn: kantel de haarkap naar achteren zodat het hoge voorhoofd vrijkomt
+      obj.traverse((o: THREE.Object3D) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && (m.material as THREE.MeshStandardMaterial).color?.getHex() === hairColor) { m.rotation.x = -look.recede!; m.position.z -= 0.02; m.scale.set(0.97, 0.92, 0.97); }
+      });
+    }
+    const sc = p.scale ?? 1, lean = look?.lean ?? 1;
+    obj.scale.set(sc * lean, sc, sc * lean);
     obj.traverse((o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh) o.userData.pid = p.id; });
     scene.add(obj);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.85, depthWrite: false }));
