@@ -2,6 +2,8 @@
 // Licht kaartbeheer, vrije geschiedenis met bekende personages. Alle belangrijke momenten
 // worden uitgespeeld met je kaartstapel (zie encounters.ts); de rest gebeurt hier.
 import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
+import { startDeck, rewardOptions, MIN_DECK } from "./deck";
+import { CARDS } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
 
 export type Faction = "opt" | "pop" | "mil";
@@ -146,7 +148,13 @@ export type World = {
   estates: string[]; patron: string[]; buildings: { prov: string; kind: BuildKind }[];
   succession: { from: string; to: string; reason: string } | null;
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
+  deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
+  reward: Reward | null;          // keuze na een gewonnen confrontatie
 };
+
+/** Na een overwinning: kies 1 van 3 kaarten, en verbeter of schrap daarna één kaart. */
+export type Reward = { kind: string; options: string[]; title: string; lines: string[] };
+export type RewardEdit = { op: "upgrade" | "remove"; index: number };
 
 export const ACTIONS = 3;
 export const TURNS = 9; // 75, 72, … 51; daarna de crisis van 49
@@ -186,6 +194,7 @@ export function newWorld(seed: number, st: Start): World {
     news: [{ year: 75, text: "75 v.Chr. Je bent 25 en staat aan het begin van je loopbaan. Pompeius strijdt in Hispania, Crassus is de rijkste man van Rome.", tone: "note" }],
     flags: {}, tension: 0, selected: "latium", ending: null, used: {},
     family: [], playerKin: "", kinSeq: 0, estates: [], patron: [], buildings: [], succession: null,
+    deck: startDeck(st.skills), reward: null,
   };
   initFamily(w, st.name, st.origin);
   startTurn(w);
@@ -196,10 +205,16 @@ export function newWorld(seed: number, st: Start): World {
 export function friendIds(w: World) { return CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].rel >= 2).map((c) => c.id); }
 export function enemyIds(w: World) { return CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].rel <= -2).map((c) => c.id); }
 
-export function deckOf(w: World): string[] {
+/** Je eigen stapel. Oude opgeslagen spellen hadden er nog geen: die beginnen met de afgeleide beginstapel. */
+export function ownDeck(w: World): string[] {
+  if (!w.deck) w.deck = startDeck(w.player.skills);
+  return w.deck;
+}
+
+/** Kaarten die bij je situatie horen: vrienden, huwelijk en ambt. */
+export function situationCards(w: World): string[] {
   const p = w.player;
-  const d = ["captatio", "peroratio", "interruptie"];
-  for (const sk of SKILLS) for (let i = 0; i < p.skills[sk.id]; i++) d.push(sk.cards[i]);
+  const d: string[] = [];
   for (const f of friendIds(w)) { const c = charDef(f).card; if (c) d.push(c); }
   if (p.spouse && spouseOf(w)?.alive) d.push("huwelijk");
   if (p.office === "consul") d.push("fasces");
@@ -207,12 +222,23 @@ export function deckOf(w: World): string[] {
   return d;
 }
 
+/** De stapel waarmee je een confrontatie ingaat. */
+export function deckOf(w: World): string[] {
+  return [...ownDeck(w), ...situationCards(w)];
+}
+
+/** Een kaart verbeteren kost les bij een Griekse leraar. Schrappen is gratis. */
+export const UPGRADE_COST = 30;
+/** Kan deze kaart nog verbeterd worden? */
+export const canUpgrade = (id: string) => !id.endsWith("+") && !!CARDS[id + "+"];
+
 function gainSkill(w: World, sk: Skill, n = 1, why = "") {
   const p = w.player;
   const before = p.skills[sk];
   p.skills[sk] = Math.min(SKILL_MAX, p.skills[sk] + n);
   if (p.skills[sk] > before) {
     const def = SKILLS.find((s) => s.id === sk)!;
+    for (let i = before; i < p.skills[sk]; i++) if (def.cards[i]) ownDeck(w).push(def.cards[i]);
     news(w, `${why ? why + ": " : ""}+${p.skills[sk] - before} ${def.name}. Nieuwe kaart: ${def.cards[p.skills[sk] - 1] ? cardName(def.cards[p.skills[sk] - 1]) : "—"}.`, "good");
   }
 }
@@ -750,6 +776,7 @@ export type WAction =
   | { t: "ACT"; id: string; target?: string; choice?: string }
   | { t: "EVENT"; choice: string }
   | { t: "RESOLVE"; r: EncResult }
+  | { t: "REWARD"; card: string | null; edit?: RewardEdit }
   | { t: "BATTLE"; tactic: Tactic }
   | { t: "CHOOSE_PROVINCE"; prov: string }
   | { t: "DISMISS" }
@@ -764,7 +791,7 @@ export function wreduce(prev: World, a: WAction): World {
     case "DISMISS": w.lastResult = null; return w;
     case "ACK": w.succession = null; return w;
     case "CHOOSE_PROVINCE": {
-      if (w.phase !== "province") return prev;
+      if (w.phase !== "province" || w.reward) return prev;
       const off: Office = w.flags.proFromConsul ? "proconsul" : "propraetor";
       p.office = off; p.termEnd = w.turn + (off === "proconsul" ? 1 : 0); if (!p.was.includes(off)) p.was.push(off);
       if (w.provs[p.loc]?.governor === "player") w.provs[p.loc].governor = null;
@@ -774,7 +801,7 @@ export function wreduce(prev: World, a: WAction): World {
       return w;
     }
     case "EVENT": {
-      const ev = w.event; if (!ev || w.phase !== "event") return prev;
+      const ev = w.event; if (!ev || w.phase !== "event" || w.reward) return prev;
       const ch = ev.choices.find((c) => c.id === a.choice); if (!ch || ch.disabled) return prev;
       const lines: string[] = [];
       const rel = (r: Record<string, number>) => applyRel(w, r, lines);
@@ -852,7 +879,7 @@ export function wreduce(prev: World, a: WAction): World {
       return w;
     }
     case "ACT": {
-      if (w.phase !== "turn" || w.actions <= 0) return prev;
+      if (w.phase !== "turn" || w.actions <= 0 || w.reward) return prev;
       const at = ["govern", "campaign", "bandits", "estate", "patron", "build", "athens"].includes(a.id) ? p.loc : a.id === "network" || a.id === "study" ? w.selected : a.id === "travel" ? a.target ?? "" : "latium";
       if (!w.provs[at]) return prev;
       const list = actionsFor(w, at);
@@ -934,8 +961,36 @@ export function wreduce(prev: World, a: WAction): World {
       if (e.source === "neerleggen" || e.source === "senaat") { endingFor(w, e.source, a.r.won); return w; }
       resolveEncounter(w, e, a.r);
       if (w.phase === "end") return w;
+      if (a.r.won && w.player.alive) {
+        // De beloning: de uitkomst verhuist naar het keuzescherm
+        const lr = w.lastResult;
+        w.reward = { kind: e.kind, options: rewardOptions(e.kind, ownDeck(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
+        w.lastResult = null;
+      }
       if (e.source === "act") { w.actions -= 1; w.phase = "turn"; }
       else nextEvent(w);
+      return w;
+    }
+    case "REWARD": {
+      const rw = w.reward; if (!rw) return prev;
+      const deck = ownDeck(w);
+      let removed: string | null = null;
+      if (a.card != null) {
+        if (!rw.options.includes(a.card)) return prev;
+        deck.push(a.card);
+      }
+      if (a.edit) {
+        const id = deck[a.edit.index];
+        if (id == null) return prev;
+        if (a.edit.op === "upgrade") { if (!canUpgrade(id) || w.player.denarii < UPGRADE_COST) return prev; w.player.denarii -= UPGRADE_COST; deck[a.edit.index] = id + "+"; }
+        else { if (deck.length <= MIN_DECK) return prev; removed = deck.splice(a.edit.index, 1)[0]; }
+      }
+      const bits: string[] = [];
+      if (a.card) bits.push(`nieuwe kaart: ${CARDS[a.card].name}`);
+      if (a.edit?.op === "upgrade") bits.push(`verbeterd: ${CARDS[deck[a.edit.index]].name}`);
+      if (a.edit?.op === "remove") bits.push(`geschrapt: ${CARDS[removed!].name}`);
+      if (bits.length) news(w, `Je stapel: ${bits.join(", ")}.`, "good");
+      w.reward = null;
       return w;
     }
     case "BATTLE": {
@@ -948,7 +1003,7 @@ export function wreduce(prev: World, a: WAction): World {
       return w;
     }
     case "END_TURN": {
-      if (w.phase !== "turn") return prev;
+      if (w.phase !== "turn" || w.reward) return prev;
       endYear(w);
       if ((w.phase as World["phase"]) === "end") return w;
       w.turn += 1;

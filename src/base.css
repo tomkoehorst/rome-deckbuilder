@@ -80,3 +80,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--lav);outline-of
 .fw-label:hover{background:#F4E6B0}
 .fw-me{pointer-events:none;background:#F4E6B0;cursor:default}
 @media (max-width:520px){.fw-label small{display:none}.fw-label{min-height:24px;padding:3px 7px 3px 5px}}
+/* De beurt van de tegenstander: ondertitels en kaarten over de 3D-zaal */
+.foe-in{animation:foeIn .55s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes foeIn{from{opacity:0;transform:translateX(-60px) rotate(-6deg) scale(.9)}to{opacity:1;transform:none}}
+.foe-rise{animation:foeRise .5s ease-out both}
+@keyframes foeRise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.foe-float{animation:foeFloat 1.6s ease-out .55s both}
+@keyframes foeFloat{0%{opacity:0;transform:translateY(6px) scale(.7)}20%{opacity:1;transform:translateY(0) scale(1.25)}100%{opacity:0;transform:translateY(-28px) scale(1)}}
+.foe-stamp{animation:foeStamp .45s cubic-bezier(.2,1.4,.4,1) .7s both}
+@keyframes foeStamp{from{opacity:0;transform:rotate(-14deg) scale(2.2)}to{opacity:1;transform:rotate(-10deg) scale(1)}}
+.foe-shield{animation:foeShield .9s ease-out .5s both}
+@keyframes foeShield{0%{opacity:0;transform:scale(.6)}40%{opacity:1;transform:scale(1.15)}100%{opacity:1;transform:scale(1)}}
+.foe-pip{transition:background-color .35s ease,transform .35s ease}
+.foe-pip.hit{transform:scaleY(1.6)}
+.foe-progress{animation:foeProgress linear both}
+@keyframes foeProgress{from{width:0}to{width:100%}}
+.foe-quote{font-family:Georgia,serif}

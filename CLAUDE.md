@@ -19,6 +19,7 @@ Een roguelite deckbuilder over de val van de Romeinse Republiek (ca. 75–49 v.C
 - `src/campaign/` – **Eén leven**: de campagne.
   - `world.ts`: wereldtoestand en regels (pure reducer `wreduce`), provincies, landschap (`PROV_INFO`), acties, gebeurtenissen, rivalen-AI, einde.
   - `family.ts`: familie, kinderen, opvoeding, huwelijk, adoptie, opvolging.
+  - `deck.ts`: je eigen stapel: beginstapel uit vaardigheden, beloningen (1 van 3 kiezen na een overwinning), erfenis bij opvolging. Vrienden, huwelijk en ambt voegen er situatiekaarten aan toe (`situationCards` in `world.ts`). Verbeterde kaarten hebben een `+` achter hun id (`upgradeCard` in `logic.ts`).
   - `encounters.ts`: zet campagnesituaties om in Zitting-scenario's.
   - `worldmap.ts`: de 3D-kaart (terrein uit `public/terrain.json`, geschilderde textuur, provincies, rivieren, bomen, steden, schepen, labels).
   - `portrait.tsx`: getekende SVG-portretten (vaste gezichten voor bekende personages, gegenereerd voor familie).

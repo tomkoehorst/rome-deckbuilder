@@ -3,12 +3,14 @@
 // met de verhoging voor de consuls aan het eind en een vloer van opus sectile.
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { State } from "./logic";
+import type { FoeStep, State } from "./logic";
 import { createRenderer, buildWorld, type ForumRenderer } from "../forumBridge";
 
 export type CuriaHandle = {
   backend: string;
-  update(s: State, pickable: boolean): void;
+  update(s: State, pickable: boolean, narrated?: boolean): void;
+  /** Eén zet van de tegenstander naspelen (null = hij staat op; outro = klaar, eventueel stemmen). */
+  foeBeat(step: FoeStep | null, outro: boolean): void;
   setSound(on: boolean): void;
   dispose(): void;
 };
@@ -129,6 +131,7 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.3;
   controls.minAzimuthAngle = -0.9; controls.maxAzimuthAngle = 0.9;
   controls.update();
+  const camHome = controls.target.clone();
 
   // Licht: daglicht door de hoge ramen (op het Forum zorgt de Forum-renderer voor zon en lucht)
   if (!forum) {
@@ -305,6 +308,10 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   type Speak = { to: THREE.Vector3; look: THREE.Vector3; until: number; gesture: number };
   let speak: Speak | null = null;
   let foeAct = 0;
+  const foeGoal = new THREE.Vector3(), foeLook = new THREE.Vector3();
+  const camFocus = new THREE.Vector3();
+  let focusUntil = 0;
+  let pendingEnd: State | null = null;   // de stemming wacht tot de verteller klaar is
   let crowdNoise = 0; // achtergrondrumoer, stijgt bij schandaal
   const audio = new Crowd();
   let clock = 0;
@@ -322,7 +329,45 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
     else audio.murmur(Math.min(1, Math.abs(d) * 0.35));
   }
 
-  function update(s: State, pickable: boolean) {
+  function foeBeat(step: FoeStep | null, outro: boolean) {
+    if (outro) {
+      foeAct = 0; focusUntil = 0;
+      if (pendingEnd) { startDiscessio(pendingEnd); pendingEnd = null; }
+      return;
+    }
+    if (!step) {
+      // Hij staat op en loopt naar het midden
+      foeAct = clock + 1.8;
+      foeGoal.set(-1.6, 0, foeHome.z + 1.2); foeLook.copy(speakerHome);
+      audio.murmur(0.25, 0.8);
+      return;
+    }
+    const targets = step.hits.map((h) => blocks.find((b) => b.id === h.group)).filter((b): b is Block => !!b);
+    const t0 = targets[0];
+    foeAct = clock + 2.7;
+    if (step.kind === "cancelled") {
+      // Halverwege zijn zin valt de spreker hem in de rede
+      foeGoal.set(-1.2, 0, 0); foeLook.copy(speakerHome);
+      speak = { to: speakerHome.clone().lerp(foeGoal, 0.35), look: foeGoal.clone(), until: clock + 2.2, gesture: 1 };
+      audio.murmur(0.5, 1);
+      return;
+    }
+    if (t0 && step.kind !== "backbench") {
+      foeGoal.set(t0.side * 2.3, 0, t0.z + 0.5);
+      foeLook.set(t0.side * 6, 1, t0.z);
+      camFocus.set(t0.side * 2.2, forum ? 2.2 : 1, t0.z * 0.6 - 1);
+      focusUntil = clock + 2.5;
+    } else { foeGoal.set(-1.6, 0, foeHome.z + 1.2); foeLook.copy(speakerHome); }
+    for (const h of step.hits) {
+      const b = blocks.find((x) => x.id === h.group); if (!b) continue;
+      const d = h.after - h.before;
+      for (const i of b.figs) figs[i].attn = 1;
+      if (d) react(b, d, clock + 0.8 + targets.indexOf(b) * 0.15);
+    }
+    if (step.kind === "expose") { crowdNoise = 1; audio.murmur(0.9, 2); }
+  }
+
+  function update(s: State, pickable: boolean, narrated = false) {
     if (s.sc.id !== scenarioId) { scenarioId = s.sc.id; buildBlocks(s); prev = null; }
     const leans = Object.fromEntries(s.groups.map((g) => [g.id, g.lean]));
     for (const b of blocks) {
@@ -348,7 +393,9 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
       const gang = lastLog.some((l) => l.text.startsWith("In de wandelgang"));
       // Wie werd er aangesproken?
       const changed = s.groups.filter((g) => g.lean !== prev!.leans[g.id]);
-      if (roundChanged) {
+      if (roundChanged && narrated && s.foeTurn) {
+        // De verteller speelt de zetten één voor één af via foeBeat
+      } else if (roundChanged) {
         foeAct = clock + 2.2;
         for (const g of changed) { const b = blocks.find((x) => x.id === g.id)!; react(b, g.lean - prev.leans[g.id], clock + 0.7); }
       } else if (s.hand.length < prev.hand || changed.length) {
@@ -370,7 +417,7 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
         }
         if (gang) audio.murmur(0.15, 0.8);
       }
-      if (s.phase === "end" && prev.phase !== "end") startDiscessio(s);
+      if (s.phase === "end" && prev.phase !== "end") { if (narrated && s.foeTurn) pendingEnd = s; else startDiscessio(s); }
     }
     if (s.phase !== "end" && prev?.phase === "end") figs.forEach((f) => { f.walk = null; f.pos.copy(f.home); });
     prev = { leans, round: s.round, phase: s.phase, log: s.log.length, scandal: s.scandal, hand: s.hand.length };
@@ -448,7 +495,7 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
       if (walking) yaw = Math.atan2(f.walk!.x - f.pos.x, f.walk!.z - f.pos.z);
       else if (f.walk) yaw = 0;
       else {
-        tmpLook.copy(speaker.position).sub(f.pos);
+        tmpLook.copy(clock < foeAct ? foe.position : speaker.position).sub(f.pos);
         const toSpeaker = Math.atan2(tmpLook.x, tmpLook.z);
         yaw = f.yaw + (toSpeaker - f.yaw) * (0.35 + 0.5 * f.attn);
       }
@@ -487,8 +534,11 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
     arm.position.y = 0.82 + gest * 0.12;
     // Tegenstander staat op als hij spreekt
     const fa = clock < foeAct ? 1 : 0;
-    foe.position.lerp(fa ? new THREE.Vector3(-1.6, 0, foeHome.z + 1.2) : foeHome, Math.min(1, dt * 2));
-    const fl = fa ? Math.atan2(speakerHome.x - foe.position.x, speakerHome.z - foe.position.z) : Math.PI / 2;
+    if (fa && foeGoal.lengthSq() === 0) { foeGoal.set(-1.6, 0, foeHome.z + 1.2); foeLook.copy(speakerHome); }
+    foe.position.lerp(fa ? foeGoal : foeHome, Math.min(1, dt * 2));
+    const fl = fa ? Math.atan2(foeLook.x - foe.position.x, foeLook.z - foe.position.z) : Math.PI / 2;
+    // De camera kijkt even mee naar de groep die hij toespreekt
+    controls.target.lerp(clock < focusUntil ? camFocus : camHome, Math.min(1, dt * (opts.reducedMotion ? 6 : 1.6)));
     foe.rotation.y += (fl - foe.rotation.y) * Math.min(1, dt * 4);
     (foe.userData.arm as THREE.Mesh).rotation.z = 0.3 + fa * (1.7 + Math.sin(clock * 4) * 0.3 * motion);
 
@@ -499,6 +549,7 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   return {
     backend,
     update,
+    foeBeat,
     setSound(on) { audio.on = on; if (on) audio.start(); else audio.stop(); },
     dispose() {
       renderer.setAnimationLoop(null);

@@ -87,6 +87,37 @@ export const CARDS: Record<string, Card> = {
     zaal: { draw: 2 }, gangName: "Ambtelijke gunsten", gang: { sway: 2, scandal: 1 } },
 };
 
+// Beloningskaarten: komen alleen in je stapel als je ze na een gewonnen confrontatie kiest.
+Object.assign(CARDS, {
+  getuige: { id: "getuige", name: "Een betrouwbare getuige", latin: "Testis fide dignus", cost: 1, rhet: "arg", appeal: "traditie",
+    zaal: { sway: 1, pledge: 1 }, gangName: "Een omgekochte getuige", gang: { sway: 3, denarii: -10, scandal: 1 } },
+  veto: { id: "veto", name: "Veto van een tribuun", latin: "Intercessio", cost: 1, rhet: null, appeal: null,
+    zaal: { cancel: true, draw: 1 }, gangName: "De tribuun en zijn knokploeg", gang: { cancel: true, ap: 1, draw: 1, scandal: 1 } },
+  clientela: { id: "clientela", name: "Je cliënten", latin: "De ochtendgroet in je atrium", cost: 1, rhet: "ex", appeal: null,
+    zaal: { pledge: 2 }, gangName: "Cliënten met knuppels", gang: { sway: 2, pledge: 1, scandal: 1 } },
+  brood: { id: "brood", name: "Brood en spelen", latin: "Panem et circenses", cost: 2, rhet: "arg", appeal: "eer",
+    zaal: { swayAppeal: 1, draw: 1 }, gangName: "Gratis graan uitdelen", gang: { swayAppeal: 2, denarii: -25, scandal: 1 } },
+  ars: { id: "ars", name: "Ars rhetorica", latin: "Een opening uit het handboek", cost: 0, rhet: "ex", appeal: null,
+    zaal: { draw: 1 }, gangName: "Een gehuurde claque", gang: { sway: 1, scandal: 1 } },
+} satisfies Record<string, Card>);
+
+// ---------- verbeterde kaarten ----------
+// Een verbeterde kaart heeft hetzelfde id met een "+" erachter. De zaalkant wordt sterker,
+// de wandelgang blijft hetzelfde.
+export const isUpgraded = (id: string) => id.endsWith("+");
+export function upgradeCard(c: Card): Card {
+  const z: Effect = { ...c.zaal };
+  let cost = c.cost;
+  if (z.cancel) z.draw = (z.draw ?? 0) + 1;
+  else if (z.swayAppeal) cost = Math.max(0, cost - 1);
+  else if (z.sway) z.sway += 1;
+  else if (z.pledge) z.pledge += 1;
+  else if (z.denarii && z.denarii > 0) z.denarii += 20;
+  else z.draw = (z.draw ?? 0) + 1;
+  return { ...c, id: c.id + "+", name: c.name + "+", cost, zaal: z };
+}
+for (const c of Object.values(CARDS)) CARDS[c.id + "+"] = upgradeCard(c);
+
 export const STARTER = ["captatio", "captatio", "exemplum", "schatkist", "galliers", "eer", "peroratio", "peroratio", "interruptie", "interruptie"];
 export const PREP_POOL = ["cincinnatus", "crassus", "forum", "gezag", "triomf"];
 
@@ -135,6 +166,13 @@ export type CardInst = { uid: number; id: string };
 export type Phase = "prep" | "play" | "end";
 export type LogLine = { text: string; tone?: "good" | "bad" | "note" };
 
+/** Eén moment uit de beurt van de tegenstander, om na te spelen als animatie. */
+export type FoeHit = { group: GroupId; before: number; after: number; absorbed: number };
+export type FoeStep = {
+  kind: Intent["kind"] | "cancelled" | "backbench";
+  title: string; text: string; hits: FoeHit[];
+};
+
 export type State = {
   v: 2; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
   round: number; rounds: number;
@@ -147,6 +185,7 @@ export type State = {
   prepOffer: string[]; prepPicked: string[];
   log: LogLine[];
   result?: { you: number; cato: number; abstain: number; won: boolean };
+  foeTurn?: { round: number; steps: FoeStep[] };   // wat de tegenstander net deed
 };
 
 const AP = 3, HAND = 5;
@@ -174,6 +213,9 @@ export function tally(groups: Group[]) {
 
 export const DEFAULT_SETUP: Setup = { scenario: SENATE, deck: STARTER, denarii: 40, scandal: 0, lean: {}, prep: true };
 
+/** Hoeveel voorbereidingskaarten je moet kiezen (2, of minder als er minder te kiezen valt). */
+export const prepNeeded = (s: State) => Math.min(2, s.prepOffer.length);
+
 export function newGame(seed: number, setup: Setup = DEFAULT_SETUP): State {
   const sc = setup.scenario;
   const s: State = {
@@ -184,8 +226,9 @@ export function newGame(seed: number, setup: Setup = DEFAULT_SETUP): State {
     intents: [], prepOffer: [], prepPicked: [],
     log: [{ text: sc.intro, tone: "note" }],
   };
-  if (setup.prep) s.prepOffer = shuffle(s, PREP_POOL.filter((id) => !setup.deck.includes(id))).slice(0, 4);
-  else begin(s);
+  if (setup.prep) s.prepOffer = shuffle(s, PREP_POOL.filter((id) => !setup.deck.some((d) => d.replace(/\+$/, "") === id))).slice(0, 4);
+  // Heb je alle voorbereidingskaarten al in je stapel, dan begint de zitting meteen
+  if (!setup.prep || !s.prepOffer.length) begin(s);
   return s;
 }
 
@@ -236,17 +279,21 @@ export function intentText(s: State, it: Intent): string {
   }
 }
 
-function shift(s: State, id: GroupId, amount: number, by: string) {
+function shift(s: State, id: GroupId, amount: number, by: string): FoeHit {
   const g = groupOf(s, id);
+  const before = g.lean;
+  let absorbed = 0;
   if (amount < 0 && g.pledge > 0) {
-    const absorbed = Math.min(g.pledge, -amount);
+    absorbed = Math.min(g.pledge, -amount);
     g.pledge -= absorbed; amount += absorbed;
     if (absorbed) s.log.push({ text: `${g.name}: toezegging vangt ${absorbed} op.`, tone: "note" });
   }
-  if (!amount) return;
-  const before = g.lean; g.lean = clamp(g.lean + amount);
-  const d = g.lean - before;
-  if (d) s.log.push({ text: `${by}: ${g.name} ${d > 0 ? "+" : ""}${d}.`, tone: d > 0 ? "good" : "bad" });
+  if (amount) {
+    g.lean = clamp(g.lean + amount);
+    const d = g.lean - before;
+    if (d) s.log.push({ text: `${by}: ${g.name} ${d > 0 ? "+" : ""}${d}.`, tone: d > 0 ? "good" : "bad" });
+  }
+  return { group: id, before, after: g.lean, absorbed };
 }
 
 function startRound(s: State) {
@@ -285,11 +332,12 @@ export function reduce(prev: State, a: Action): State {
     case "PREP_PICK": {
       if (s.phase !== "prep") return prev;
       const i = s.prepPicked.indexOf(a.id);
-      if (i >= 0) s.prepPicked.splice(i, 1); else if (s.prepPicked.length < 2) s.prepPicked.push(a.id);
+      if (!s.prepOffer.includes(a.id)) return prev;
+      if (i >= 0) s.prepPicked.splice(i, 1); else if (s.prepPicked.length < prepNeeded(s)) s.prepPicked.push(a.id);
       return s;
     }
     case "BEGIN": {
-      if (s.phase !== "prep" || s.prepPicked.length !== 2) return prev;
+      if (s.phase !== "prep" || s.prepPicked.length !== prepNeeded(s)) return prev;
       begin(s);
       return s;
     }
@@ -355,22 +403,31 @@ export function reduce(prev: State, a: Action): State {
     case "END_TURN": {
       if (s.phase !== "play") return prev;
       s.discard.push(...s.hand); s.hand = [];
+      const steps: FoeStep[] = [];
       for (const it of s.intents) {
-        if (it.cancelled) continue;
-        if (it.kind === "speech") shift(s, it.target, -it.amount, `${cap(s.sc.foe)}, ${it.title.toLowerCase()}`);
-        else if (it.kind === "glare") for (const t of it.targets) shift(s, t, -1, `Strenge blik van ${s.sc.foe}`);
+        const text = intentText(s, it);
+        if (it.cancelled) { steps.push({ kind: "cancelled", title: it.title, text, hits: [] }); continue; }
+        const step: FoeStep = { kind: it.kind, title: it.title, text, hits: [] };
+        if (it.kind === "speech") step.hits.push(shift(s, it.target, -it.amount, `${cap(s.sc.foe)}, ${it.title.toLowerCase()}`));
+        else if (it.kind === "glare") for (const t of it.targets) step.hits.push(shift(s, t, -1, `Strenge blik van ${s.sc.foe}`));
         else if (it.kind === "filibuster") { s.apNext = AP - 1; s.log.push({ text: `${cap(s.sc.foe)} houdt het woord: volgende beurt heb je 1 Auctoritas minder.`, tone: "bad" }); }
         else if (it.kind === "expose") {
           const n = Math.floor(s.scandal / 2);
           s.log.push({ text: `${cap(s.sc.foe)} onthult je praktijken in de wandelgang.`, tone: "bad" });
-          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -n, "Onthulling");
+          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") step.hits.push(shift(s, g.id, -n, "Onthulling"));
         }
+        steps.push(step);
       }
       // De achterbank volgt wie op dat moment wint
       if (s.groups.some((g) => g.id === "twijfelaars")) {
         const others = tally(s.groups.filter((g) => g.id !== "twijfelaars"));
-        if (others.you !== others.cato) shift(s, "twijfelaars", others.you > others.cato ? 1 : -1, "De achterbank volgt de winnaar");
+        if (others.you !== others.cato) {
+          const up = others.you > others.cato;
+          const hit = shift(s, "twijfelaars", up ? 1 : -1, "De achterbank volgt de winnaar");
+          if (hit.after !== hit.before) steps.push({ kind: "backbench", title: "De achterbank kiest kant", text: up ? "Ze schuiven op naar jou: jij hebt de meeste stemmen." : `Ze schuiven op naar ${s.sc.foe}: hij heeft de meeste stemmen.`, hits: [hit] });
+        }
       }
+      s.foeTurn = { round: s.round, steps };
       if (s.round >= s.rounds) {
         const t = tally(s.groups);
         s.result = { ...t, won: t.you > t.cato };
