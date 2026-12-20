@@ -28,14 +28,15 @@ const THEME: Record<string, string[]> = {
 };
 
 /** Drie verschillende kaarten om uit te kiezen. `r` levert getallen in [0,1). */
-export function rewardOptions(kind: string, owned: string[], r: () => number): string[] {
+/** `bias`: kaarten die bij je sterkste deugd horen; die komen vaker langs. */
+export function rewardOptions(kind: string, owned: string[], r: () => number, bias?: string[]): string[] {
   const out: string[] = [];
   const pool = (): string[] => {
     const x = r();
     return x < 0.12 ? RARE : x < 0.45 ? UNCOMMON : COMMON;
   };
   for (let tries = 0; out.length < 3 && tries < 60; tries++) {
-    const list = tries === 0 && THEME[kind] ? THEME[kind] : pool();
+    const list = tries === 0 && THEME[kind] ? THEME[kind] : tries === 1 && bias ? bias : pool();
     let id = list[Math.floor(r() * list.length)];
     // Soms ligt er al een verbeterde versie klaar
     if (!isUpgraded(id) && r() < 0.1) id = id + "+";

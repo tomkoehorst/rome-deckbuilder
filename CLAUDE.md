@@ -20,6 +20,7 @@ Een roguelite deckbuilder over de val van de Romeinse Republiek (ca. 75–49 v.C
   - `world.ts`: wereldtoestand en regels (pure reducer `wreduce`), provincies, landschap (`PROV_INFO`), acties, gebeurtenissen, rivalen-AI, einde.
   - `family.ts`: familie, kinderen, opvoeding, huwelijk, adoptie, opvolging.
   - `deck.ts`: je eigen stapel: beginstapel uit vaardigheden, beloningen (1 van 3 kiezen na een overwinning), erfenis bij opvolging. Vrienden, huwelijk en ambt voegen er situatiekaarten aan toe (`situationCards` in `world.ts`). Verbeterde kaarten hebben een `+` achter hun id (`upgradeCard` in `logic.ts`).
+  - `politics.ts`: diepgang. Facties (optimaten, populares, ridders) met een eigen agenda: elk jaar een stemming, ze onthouden hoe je stemde (`pol.votes`) en kleuren de zalen (`partyLean`). Keerpunten uit de geschiedenis (Spartacus, Catilina, de samenzweerders, de wraak van Clodius, Caesar of Pompeius) met eigen kaarten. Deugden dignitas, pietas en gloria (kaart bij 5, bondgenoten, beloningen). Beloften die worden opgeëist en vetes; bij opvolging erft de zoon vijanden, beloften en wrok van facties (`inheritPolitics`). Staat in `w.pol`.
   - `encounters.ts`: zet campagnesituaties om in Zitting-scenario's.
   - `worldmap.ts`: de 3D-kaart (terrein uit `public/terrain.json`, geschilderde textuur, provincies, rivieren, bomen, steden, schepen, labels).
   - `portrait.tsx`: getekende SVG-portretten (vaste gezichten voor bekende personages, gegenereerd voor familie).

@@ -2,6 +2,7 @@
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
 import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, friendIds, enemyIds, type Encounter, type World } from "./world";
+import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
   const f = charDef(id).faction;
@@ -27,7 +28,8 @@ export function escalation(w: World): number {
 
 export function buildEncounter(w: World, e: Encounter): Built {
   const b = buildBase(w, e);
-  const x = escalation(w);
+  // Een debat over de agenda van een factie is zwaarder: je staat tegenover haar leider zelf
+  const x = escalation(w) + (e.kind === "senate" && e.source === "stemming" ? 1 : 0);
   if (x && !(e.kind === "trial" && e.role === "tutorial")) {
     const pw = b.setup.scenario.power;
     b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 2 ? 1 : 0) } };
@@ -46,14 +48,18 @@ function buildBase(w: World, e: Encounter): Built {
   }
   if (e.kind === "senate") {
     const law = LAWS.find((l) => l.id === e.law);
-    const name = law?.name ?? (e.law === "gabinia" ? "Lex Gabinia" : "Senatus consultum ultimum");
-    const text = law?.text ?? (e.law === "gabinia" ? "Een groot commando tegen de piraten voor Pompeius." : `${charDef(e.foe).short} tot vijand van de staat verklaren.`);
+    const ps = politicsSenate(w, e.law, e.side ?? "voor");
+    const name = ps?.name ?? law?.name ?? (e.law === "gabinia" ? "Lex Gabinia" : "Senatus consultum ultimum");
+    const text = ps?.text ?? law?.text ?? (e.law === "gabinia" ? "Een groot commando tegen de piraten voor Pompeius." : `${charDef(e.foe).short} tot vijand van de staat verklaren.`);
     const groups = START_GROUPS.map((g) => ({ ...g }));
+    // De facties onthouden wat je deed
+    mod(groups, partyLean(w, "senate"));
+    if (ps) mod(groups, ps.lean);
     // jouw positie tussen optimaten en populares
     mod(groups, { adel: p.factio <= -2 ? 1 : p.factio >= 2 ? -1 : 0, jongeren: p.factio >= 2 ? 1 : 0, ridders: p.faam >= 8 ? 1 : 0 });
     if (law) mod(groups, law.lean);
     if (e.law === "gabinia") mod(groups, { pompeianen: 3, adel: -1 });
-    if (e.law === "scu") { mod(groups, { adel: 3 }); const g = charDef(e.foe).group; if (g) mod(groups, { [g]: -2 }); }
+    if (e.law === "scu") { mod(groups, { adel: 3 }); const g = charDef(e.foe).group; if (g) mod(groups, { [g]: -2 }); if (w.flags.kantSenaat) mod(groups, { adel: 1, pompeianen: 1 }); }
     if (w.flags.triumviraat) mod(groups, { pompeianen: 1, ridders: 1, adel: -1 });
     friendLean(w, groups);
     const fg = charDef(e.foe).group; if (fg && e.law !== "scu") mod(groups, { [fg]: -1 });
@@ -64,7 +70,7 @@ function buildBase(w: World, e: Encounter): Built {
       foe: charDef(e.foe).short, foeFull: charDef(e.foe).name, foeTitle: foeTitle(e.foe),
       rounds: 5, roundNames: ["Ochtend", "Voormiddag", "Middag", "Namiddag", "Zonsondergang"],
       groups, power: finale ? { speech: 4, final: 6, second: 3, secondFrom: 2, glare: 3, filibuster: true } : { speech: 4, final: 5, second: 3, secondFrom: 2, glare: 3, filibuster: true },
-      yes: "Voor", no: "Tegen", winText: `${name} is aangenomen`, loseText: `${name} is verworpen`, venue: "curia",
+      yes: ps?.yes ?? "Voor", no: ps?.no ?? "Tegen", winText: ps ? `Jouw kant wint: ${name}` : `${name} is aangenomen`, loseText: ps ? `Jouw kant verliest: ${name}` : `${name} is verworpen`, venue: "curia",
       winNote: "De zaal is gevolgd. Je naam groeit in de senaat.", loseNote: "De zaal koos tegen je. Op de kaart ga je verder, met een nederlaag op je naam.",
     };
     return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: true }, hints: false };
@@ -74,6 +80,7 @@ function buildBase(w: World, e: Encounter): Built {
     const who = charDef(e.who);
     let sc: Scenario;
     const pw: Power = { speech: 4, final: 5, second: 2, secondFrom: 2, glare: 2, filibuster: false };
+    mod(groups, partyLean(w, "trial"));
     if (e.role === "prosecute") {
       const inf = w.chars[e.who].infamia;
       mod(groups, { senatoren: Math.floor(inf / 2) - (w.chars[e.who].power >= 6 ? 1 : 0), jridders: inf >= 3 ? 1 : 0, aerarii: Math.floor(inf / 3) });
@@ -106,6 +113,7 @@ function buildBase(w: World, e: Encounter): Built {
     { id: "twijfelaars", name: "Stadsvolk", who: "Het volk van de Subura: stemt met wie wint", votes: 12, interest: null, lean: 0, pledge: 0 },
   ];
   mod(groups, { klasse1: p.factio <= -1 ? 1 : 0, twijfelaars: p.factio >= 1 ? 1 : 0, platteland: p.victories ? 1 : 0 });
+  mod(groups, partyLean(w, "election"));
   const fr = friendIds(w);
   if (fr.includes("crassus")) mod(groups, { klasse1: 1 });
   if (fr.includes("pompeius")) mod(groups, { platteland: 2 });
