@@ -690,40 +690,35 @@ function exile(w: World, why: string): boolean {
   return false;
 }
 
-export type Tactic = "aanval" | "flank" | "verdedig";
-export const TACTICS: { id: Tactic; label: string; detail: string }[] = [
-  { id: "aanval", label: "Frontale aanval", detail: "Alles of niets: +2 kracht, maar grote spreiding." },
-  { id: "flank", label: "Flankbeweging", detail: "Krijgsdienst telt dubbel." },
-  { id: "verdedig", label: "Ingegraven verdedigen", detail: "Weinig risico, minder buit." },
-];
 export function armyStrength(w: World) {
   const p = w.player;
   return 3 + p.skills.krijg + (p.office === "proconsul" ? 2 : 0) + (friendIds(w).includes("pompeius") ? 1 : 0);
 }
-function resolveBattle(w: World, e: Extract<Encounter, { kind: "battle" }>, t: Tactic) {
+/** Hoe de krijgsraad afliep: `margin` is het verschil in stemmen tussen jouw plan en dat van de aarzelaars. */
+export type BattleResult = { won: boolean; margin: number; scandal: number };
+function resolveBattle(w: World, e: Extract<Encounter, { kind: "battle" }>, r: BattleResult) {
   const p = w.player;
-  let mine = armyStrength(w) + (t === "aanval" ? 2 : t === "flank" ? p.skills.krijg : 0);
-  const spread = t === "aanval" ? 7 : t === "verdedig" ? 3 : 5;
-  mine += rnd(w) * spread;
-  const theirs = e.str + rnd(w) * 5;
-  const won = mine >= theirs;
+  const won = r.won;
+  const big = r.margin >= 20;   // een duidelijke meerderheid: het leger trekt als één man ten strijde
   const lines: string[] = [];
   if (won) {
     p.victories += 1;
     const faam = e.conquer ? 3 : e.source === "spartacus" ? 2 : 1;
-    const loot = t === "verdedig" ? 20 : e.conquer ? 70 : 30;
+    const loot = Math.round((e.conquer ? 70 : 30) * (big ? 1 : 0.6));
     p.faam += faam; p.denarii += loot;
     lines.push(`+${faam} Faam, +${loot} denarii buit.`);
     addVirtue(w, "gloria", e.conquer ? 2 : 1, lines);
     if (e.source === "spartacus") { w.deck.push("slavenoorlog"); lines.push("Kaart erbij: Veteraan van de slavenoorlog."); }
     if (e.conquer) { w.provs[e.prov].owner = "rome"; w.provs[e.prov].governor = "player"; p.conquests.push(e.prov); lines.push(`${provDef(e.prov).name} wordt een Romeinse provincie.`); news(w, `Je verovert ${provDef(e.prov).name}.`, "good", { prov: e.prov }); }
     if (e.source === "spartacus") applyRel(w, { crassus: 1 }, lines);
-    if (t === "aanval" && rnd(w) < 0.25) { p.infamia += 1; lines.push("Je soldaten plunderen genadeloos: +1 Infamia."); }
+    lines.push(big ? "De krijgsraad stond achter je: een snelle, schone overwinning." : "De krijgsraad was verdeeld: een nipte overwinning met meer verliezen.");
+    infamiaFromScandal(w, r.scandal, lines);
   } else {
     p.faam = Math.max(0, p.faam - 1);
     lines.push("−1 Faam. Je trekt je terug.");
     addVirtue(w, "gloria", -1, lines);
-    if (theirs - mine > 4 && rnd(w) < 0.35) { lines.push("Een pijl treft je in de schouder. Je herstelt, maar het scheelde weinig."); }
+    lines.push("De legaten wilden niet. Je laat het plan varen en trekt je terug.");
+    infamiaFromScandal(w, r.scandal, lines);
   }
   w.lastResult = { title: won ? `Overwinning op de ${e.enemy}` : `Nederlaag tegen de ${e.enemy}`, lines, good: won };
 }
@@ -922,7 +917,7 @@ export type WAction =
   | { t: "EVENT"; choice: string }
   | { t: "RESOLVE"; r: EncResult }
   | { t: "REWARD"; offer?: number | null; card?: string | null; edit?: RewardEdit }
-  | { t: "BATTLE"; tactic: Tactic }
+  | { t: "BATTLE"; r: BattleResult }
   | { t: "CHOOSE_PROVINCE"; prov: string }
   | { t: "DISMISS" }
   | { t: "ACK" }
@@ -1172,8 +1167,14 @@ export function wreduce(prev: World, a: WAction): World {
     case "BATTLE": {
       const e = w.encounter; if (!e || e.kind !== "battle") return prev;
       w.encounter = null;
-      resolveBattle(w, e, a.tactic);
+      resolveBattle(w, e, a.r);
       if (e.source === "rubicon") { endingFor(w, "oversteken", w.lastResult!.good); return w; }
+      if (a.r.won && w.player.alive) {
+        // Ook een gewonnen krijgsraad levert een keuze voor je stapel op
+        const lr = w.lastResult;
+        w.reward = { kind: "battle", offers: rewardOffers("battle", deckOf(w), relicsOf(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
+        w.lastResult = null;
+      }
       if (e.source === "campaign" || e.source === "bandits") { w.actions -= 1; w.phase = "turn"; }
       else nextEvent(w);
       return w;

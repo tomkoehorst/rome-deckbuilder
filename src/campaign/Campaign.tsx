@@ -6,7 +6,7 @@ import { CARDS, PLAN_INFO, KEYWORD_TEXT, effectText, isUpgraded, newGame, reduce
 import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
-  ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
+  ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TURNS, FAAM_NEEDED,
   actionsFor, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
@@ -16,7 +16,7 @@ import { Portrait, PortraitCard } from "./portrait";
 import { createWorldMap, loadTerrain, type MapMode, type MapState, type WorldMap } from "./worldmap";
 import { createForumWalk, type ForumPerson, type ForumMe, type ForumWalk } from "./forumWalk";
 import { DOORS, HAUNTS, SPOTS } from "./forumDoors";
-import { MIN_DECK, planCount } from "./deck";
+import { MIN_DECK, PLAN_IDS, planCount } from "./deck";
 import { RELICS } from "../zitting/relics";
 import { PARTIES, PARTY_IDS, VIRTUES, VIRTUE_IDS, VIRTUE_CARD_AT, VIRTUE_MAX, VALUES, ensurePolitics, memoryOf, voteLine, type Party } from "./politics";
 import { INFO as FORUM_INFO } from "../forumBridge";
@@ -42,7 +42,7 @@ type Act =
 
 function withEncounter(s: Saved): Saved {
   const w = s.world;
-  if (w && w.phase === "encounter" && w.encounter && w.encounter.kind !== "battle" && !s.game) {
+  if (w && w.phase === "encounter" && w.encounter && !s.game) {
     const b = buildEncounter(w, w.encounter);
     return { ...s, game: newGame(seed(), b.setup), hints: b.hints };
   }
@@ -79,7 +79,8 @@ function cReduce(s: Saved, a: Act): Saved {
     case "FINISH": {
       if (!s.world || !s.game?.result) return s;
       const g = s.game, r = g.result!;
-      const w = wreduce(s.world, { t: "RESOLVE", r: { won: r.won, scandal: g.scandal, margin: r.you - r.cato } });
+      const res = { won: r.won, scandal: g.scandal, margin: r.you - r.cato };
+      const w = wreduce(s.world, s.world.encounter?.kind === "battle" ? { t: "BATTLE", r: res } : { t: "RESOLVE", r: res });
       return withEncounter({ ...s, world: w, game: null, hints: false });
     }
     case "YEARLY_OK": return { ...s, yearly: null };
@@ -106,15 +107,39 @@ function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
       {rw.lines.length > 0 && <ul className="mt-2 grid gap-1.5">{rw.lines.map((l, i) => <li key={i} className="rounded-xl bg-sage/60 px-3 py-1.5 text-sm">{l}</li>)}</ul>}
       <h3 className="mt-4 font-display text-lg font-bold">Kies een bouwplan voor je stapel</h3>
       <p className="text-sm text-mute">Een winnende stapel is geen hoop losse kaarten maar een richting. Kies waar je naartoe groeit: kaarten van hetzelfde plan versterken elkaar. Je mag ook niets nemen; een kleine stapel trekt vaker je beste kaarten.</p>
+      <div className="mt-3 rounded-2xl bg-bg p-3">
+        <h4 className="font-bold">Je stapel nu ({mine.length} kaarten)</h4>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {[...PLAN_IDS, null].map((pl) => {
+            const ids = mine.filter((id) => (CARDS[id]?.plan ?? null) === pl);
+            if (!ids.length) return null;
+            const info = pl ? PLAN_INFO[pl] : null;
+            return (
+              <div key={pl ?? "neutraal"}>
+                <div className="text-xs font-bold uppercase tracking-wide" style={{ color: info?.color }}>{info ? `${info.name} (${ids.length})` : `Algemeen (${ids.length})`}</div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {ids.map((id, i) => {
+                    const c = CARDS[id], kw = c.keywords ?? [];
+                    return <Tag key={i} tone={isUpgraded(id) ? "bg-powder" : "bg-stone"}>{c.name}{kw.includes("eenmalig") ? " · eenmalig" : ""}{kw.includes("behoud") ? " · behoud" : ""} <span className="opacity-60">{c.cost}</span></Tag>;
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {relicSources(w).length > 0 && <p className="mt-2 text-xs"><b>Relics:</b> {relicSources(w).map((r) => RELICS[r.id].name).join(", ")}</p>}
+        <p className="mt-2 text-xs text-mute">Het getal achter een kaart is wat ze kost. Een plan met 4 of meer kaarten werkt als een motor; bij 1 of 2 kaarten is een nieuw plan een vraagteken.</p>
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         {rw.offers.map((o, i) => {
           const info = PLAN_INFO[o.plan], have = planCount(mine, o.plan);
+          const fit = have >= 4 ? "Sterke match: dit plan is al je motor." : have >= 2 ? "Past: je hebt al een begin van dit plan." : have === 1 ? "Een zijpad: je hebt maar één kaart van dit plan." : "Een nieuwe richting: je stapel heeft dit plan nog niet.";
           return (
             <button key={i} onClick={() => { setOffer(offer === i ? null : i); setIdx(null); }} aria-pressed={offer === i}
               className={`rounded-2xl bg-panel p-3 text-left shadow-soft ${offer === i ? "outline outline-4 outline-ink" : ""}`} style={{ borderTop: `6px solid ${info.color}` }}>
               <div className="font-display text-lg font-bold">{info.name} <span className="text-xs font-normal italic text-mute">{info.latin}</span></div>
               <p className="mt-1 text-xs text-mute">{info.what}</p>
-              <p className="mt-2 text-xs font-bold">Nu al in je stapel: {have} {have === 1 ? "kaart" : "kaarten"} van dit plan</p>
+              <p className="mt-2 text-xs font-bold">{fit} ({have} nu in je stapel)</p>
               <div className="mt-2 grid gap-2">
                 {o.cards.map((id) => <CardFace key={id} c={CARDS[id]} s={null} selected={null} />)}
                 {o.relic && (
@@ -1140,25 +1165,6 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
           </div>
         </Modal>
       )}
-      {!blocked && w.phase === "encounter" && w.encounter?.kind === "battle" && (() => {
-        const e = w.encounter;
-        return (
-          <Modal title={`Slag tegen de ${e.enemy}`} wide>
-            <p className="mt-1">Je legioenen staan tegenover de {e.enemy} in {provDef(e.prov).name}.</p>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-center">
-              <div className="rounded-2xl bg-butter p-3"><div className="text-xs font-bold uppercase text-mute">Jouw leger</div><div className="font-display text-3xl font-bold">{armyStrength(w)}</div><div className="text-xs">3 + Krijgsdienst {p.skills.krijg}{p.office === "proconsul" ? " + proconsul 2" : ""}</div></div>
-              <div className="rounded-2xl bg-coral/60 p-3"><div className="text-xs font-bold uppercase text-mute">Vijand</div><div className="font-display text-3xl font-bold">{e.str}</div><div className="text-xs">plus het geluk van de dag</div></div>
-            </div>
-            <div className="mt-3 grid gap-2 md:grid-cols-3">
-              {TACTICS.map((t) => (
-                <button key={t.id} onClick={() => d({ t: "W", a: { t: "BATTLE", tactic: t.id } })} className="rounded-2xl border border-line bg-bg p-3 text-left hover:border-ink hover:shadow-soft">
-                  <b className="block">{t.label}</b><span className="text-sm text-mute">{t.detail}</span>
-                </button>
-              ))}
-            </div>
-          </Modal>
-        );
-      })()}
       {!blocked && w.phase === "turn" && w.lastResult && (
         <Modal title={w.lastResult.title}>
           <ul className="mt-2 grid gap-1.5">{w.lastResult.lines.map((l, i) => <li key={i} className={`rounded-xl px-3 py-1.5 text-sm ${w.lastResult!.good ? "bg-sage/60" : "bg-coral/40"}`}>{l}</li>)}</ul>

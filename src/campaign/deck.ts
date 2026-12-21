@@ -82,7 +82,7 @@ export const PLAN_RELICS: Record<Plan, string[]> = {
 };
 // Per soort confrontatie trekt een plan meer
 const PLAN_THEME: Record<string, Plan[]> = {
-  senate: ["traditie", "redenaar"], trial: ["schandaal", "traditie"], election: ["patronaat", "redenaar"],
+  senate: ["traditie", "redenaar"], battle: ["traditie", "patronaat"], trial: ["schandaal", "traditie"], election: ["patronaat", "redenaar"],
 };
 
 export type Offer = { plan: Plan; cards: string[]; relic?: string };

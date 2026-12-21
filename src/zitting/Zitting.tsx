@@ -51,7 +51,7 @@ function TallyBar({ s }: { s: State }) {
         <div className="bar bg-coral" style={{ width: pct(t.cato) }} />
         <div className="absolute inset-y-0 left-1/2 w-0.5 bg-ink/50" />
       </div>
-      <p className="mt-1 text-xs text-mute">{lead}. Elke groep verdeelt haar stemmen naar haar stand: 10% meer voor jou per punt voorsprong.</p>
+      <p className="mt-1 text-xs text-mute">{lead}. De streep in het midden is de helft: wie daarover gaat, wint.{t.you <= t.cato ? ` Jij hebt nog ${Math.floor(total / 2) + 1 - t.you} stemmen nodig.` : ""} Elke groep verdeelt haar stemmen: 10% meer voor jou per punt voorsprong.</p>
       {f && (
         <p className={`mt-1 rounded-xl px-2 py-1 text-xs font-bold ${f.won ? "bg-sage/70" : "bg-peach"}`} title="De tegenstander speelt zijn beurten uit en jij speelt niets meer.">
           Als je nu stopt: {f.you} tegen {f.cato}, {f.won ? "je wint nog net" : `je verliest met ${f.cato - f.you}`}. {s.round < s.rounds ? "Speel je kaarten om dat om te buigen." : ""}

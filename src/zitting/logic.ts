@@ -214,6 +214,8 @@ export function upgradeCard(c: Card): Card {
   else z.draw = (z.draw ?? 0) + 1;
   return { ...c, id: c.id + "+", name: c.name + "+", cost, zaal: z };
 }
+// De wandelgang loont: wie het risico neemt, krijgt er bij de basiskaarten één verschuiving bij.
+for (const c of Object.values(CARDS)) if (!c.plan && c.gang.sway && !c.id.startsWith("b_")) c.gang = { ...c.gang, sway: c.gang.sway + 1 };
 for (const c of Object.values(CARDS)) CARDS[c.id + "+"] = upgradeCard(c);
 
 export const STARTER = ["captatio", "captatio", "exemplum", "schatkist", "galliers", "eer", "peroratio", "peroratio", "interruptie", "interruptie"];
@@ -272,7 +274,7 @@ export type FoeStep = {
 };
 
 /** Eén beurt, voor de terugblik. `before` = stand na jouw kaarten, `after` = stand na de tegenstander. */
-export type Turn = { round: number; before: number; after: number; apLeft: number; played: number; handLeft: number; foeCost: number; foeTitle: string; scandal: number };
+export type Turn = { round: number; before: number; after: number; apLeft: number; played: number; handLeft: number; foeCost: number; foeTitle: string; scandal: number; cancelInHand: boolean };
 export const margin = (groups: Group[]) => { const t = tally(groups); return t.you - t.cato; };
 
 export type State = {
@@ -551,7 +553,7 @@ export function reduce(prev: State, a: Action): State {
       }
       s.discard.push(...tossed); s.hand = kept;
       const steps: FoeStep[] = [];
-      const turn: Turn = { round: s.round, before: margin(s.groups), after: 0, apLeft: s.ap, played: s.played, handLeft: s.hand.length + 0, foeCost: 0, foeTitle: "", scandal: s.scandal };
+      const turn: Turn = { round: s.round, before: margin(s.groups), after: 0, apLeft: s.ap, played: s.played, handLeft: s.hand.length + 0, foeCost: 0, foeTitle: "", scandal: s.scandal, cancelInHand: s.hand.some((c) => CARDS[c.id].zaal.cancel || CARDS[c.id].gang.cancel) };
       turn.handLeft = prev.hand.length;
       let worst = 0;
       for (const it of s.intents) {
@@ -633,29 +635,36 @@ export function forecast(s: State): { you: number; cato: number; won: boolean } 
   return { you: tl.you, cato: tl.cato, won: tl.you > tl.cato };
 }
 
-/** Terugblik na een zitting: welke beurt gaf de doorslag, en wat had je kunnen doen? */
+/** Terugblik na een zitting: welke beurt gaf de doorslag, en wat had je kunnen doen? Ook bij een nipte winst. */
 export function lessons(s: State): string[] {
   const h = s.history;
   if (!h.length) return [];
   const out: string[] = [];
-  let prev = s.start, worstI = 0, worstD = Infinity;
-  h.forEach((x, i) => { const d = x.after - prev; if (d < worstD) { worstD = d; worstI = i; } prev = x.after; });
-  const w = h[worstI];
-  const before = worstI ? h[worstI - 1].after : s.start;
-  const name = s.sc.roundNames[w.round - 1];
   const won = !!s.result?.won;
-  if (!won) {
-    out.push(`Beurt ${w.round} (${name}) gaf de doorslag: het verschil ging van ${fmt(before)} naar ${fmt(w.after)} stemmen.`);
-    if (w.foeCost) out.push(`${cap(w.foeTitle)} van ${s.sc.foe} kostte je in die beurt ongeveer ${w.foeCost} stemmen. Verijdelen met een Interruptie of een Toezegging op die groep had dat opgevangen.`);
-    if (w.apLeft > 0 && w.handLeft > 0) out.push(`Je liet ${w.apLeft} Auctoritas ongebruikt terwijl je nog ${w.handLeft} kaarten in je hand had.`);
+  const total = s.result ? s.result.you + s.result.cato : 1;
+  const close = !!s.result && Math.abs(s.result.you - s.result.cato) < total * 0.1;
+  // De beslissende beurt: de grootste val, maar een beurt waarin je kaarten liet liggen telt zwaarder dan het zware slotpleidooi
+  let prev = s.start, pick = 0, worst = Infinity;
+  h.forEach((x, i) => {
+    const waste = x.apLeft > 0 && x.handLeft > 0 ? 12 * x.apLeft : 0;
+    const score = (x.after - prev) - waste - (x.cancelInHand && x.foeCost ? 8 : 0);
+    if (score < worst) { worst = score; pick = i; }
+    prev = x.after;
+  });
+  const w = h[pick];
+  const before = pick ? h[pick - 1].after : s.start;
+  const name = s.sc.roundNames[w.round - 1];
+  if (!won || close) {
+    out.push(`${won ? "Je won nipt. " : ""}Beurt ${w.round} (${name}) gaf de doorslag: het verschil ging van ${fmt(before)} naar ${fmt(w.after)} stemmen.`);
+    if (w.foeCost) out.push(`${cap(w.foeTitle)} van ${s.sc.foe} kostte je daar ${w.foeCost} stemmen. Had je dat verijdeld, dan stond je ${fmt(w.after + w.foeCost)} in plaats van ${fmt(w.after)}.${w.cancelInHand ? " Je had een kaart in je hand om het te verijdelen." : ""}`);
+    if (w.apLeft > 0 && w.handLeft > 0) out.push(`Je liet ${w.apLeft} Auctoritas ongebruikt terwijl je nog ${w.handLeft} kaarten in je hand had. Twee extra kaarten in die beurt waren ongeveer ${w.apLeft * 2}–${w.apLeft * 4} stemmen waard geweest.`);
     else if (w.played <= 1) out.push(`Je speelde die beurt maar ${w.played} kaart${w.played === 1 ? "" : "en"}. Zo'n beurt is bijna weggegooid.`);
     const sc = h.find((x) => x.scandal >= 2);
     if (sc) out.push(`Vanaf beurt ${sc.round} had je Schandaal ${sc.scandal}: dat gaf ${s.sc.foe} een onthulling in handen.`);
-    const lastFoe = h[h.length - 1];
-    if (!out.some((l) => l.includes("Auctoritas")) && lastFoe.before > 0 && lastFoe.after <= 0) out.push(`Je stond voor de laatste beurt van ${s.sc.foe} nog voor (${fmt(lastFoe.before)}). Het slotpleidooi van de tegenstander is zwaarder: houd in de laatste beurt kaarten achter om dat te verijdelen.`);
   } else {
-    const best = h.reduce((a, b) => (b.before - (h[h.indexOf(b) - 1]?.after ?? s.start) > a.v ? { v: b.before - (h[h.indexOf(b) - 1]?.after ?? s.start), r: b.round } : a), { v: -Infinity, r: 1 });
-    out.push(`Beurt ${best.r} (${s.sc.roundNames[best.r - 1]}) was je sterkste: daar won je ${fmt(best.v)} stemmen.`);
+    let p2 = s.start, bestV = -Infinity, bestR = 1;
+    h.forEach((x) => { const v = x.before - p2; if (v > bestV) { bestV = v; bestR = x.round; } p2 = x.after; });
+    out.push(`Beurt ${bestR} (${s.sc.roundNames[bestR - 1]}) was je sterkste: daar won je ${fmt(bestV)} stemmen.`);
   }
   return out;
 }

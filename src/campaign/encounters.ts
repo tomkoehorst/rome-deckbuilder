@@ -1,7 +1,7 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
-import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, type Encounter, type World } from "./world";
+import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
@@ -101,7 +101,28 @@ function buildBase(w: World, e: Encounter): Built {
     }
     return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false, relics: relicsOf(w) }, hints: false };
   }
-  if (e.kind === "battle") throw new Error("Een veldslag is geen zitting");
+  if (e.kind === "battle") {
+    // De krijgsraad: de legaten stemmen over jouw plan van aanval. Je leger telt mee in hun houding.
+    const army = armyStrength(w), gap = Math.max(-2, Math.min(2, Math.round((army - e.str) / 2)));
+    const groups: Group[] = [
+      { id: "legaten", name: "Legaten", who: "Senatoriale officieren: houden zich aan de regels van de senaat", votes: 30, interest: "traditie", lean: gap - 2 + (p.office === "proconsul" ? 1 : 0), pledge: 0 },
+      { id: "veteranen", name: "Veteranen", who: "Centurio's en oud-soldaten: weten wat hun mannen aankunnen", votes: 35, interest: "veiligheid", lean: gap - 1 + (p.skills.krijg >= 2 ? 1 : 0), pledge: 0 },
+      { id: "twijfelaars", name: "Hulptroepen", who: "Volgen wie het kamp op dat moment achter zich heeft", votes: 20, interest: null, lean: 0, pledge: 0 },
+    ];
+    mod(groups, partyLean(w, "senate"));
+    friendLean(w, groups);
+    if (friendIds(w).includes("pompeius")) mod(groups, { veteranen: 1 });
+    const sc: Scenario = {
+      id: "krijgsraad", title: `Krijgsraad: ${e.enemy}`, place: `Het veldheerstent, ${provDef(e.prov).name} · ${e.enemy} (kracht ${e.str}, jouw leger ${army})`,
+      intro: `${w.year} v.Chr. De legaten verzamelen zich in je tent. De ${e.enemy} staan in ${provDef(e.prov).name}. Een legaat die liever wacht, probeert de officieren te overtuigen. Jij wilt aanvallen.`,
+      foe: "Legaat Fabius", foeFull: "Quintus Fabius, legaat die liever wacht", foeTitle: "Een voorzichtig advies",
+      rounds: 2, roundNames: ["Beraad", "Het bevel"], groups,
+      power: { speech: 4 + Math.max(0, Math.round((e.str - army) / 3)), final: 5, second: 0, secondFrom: 99, glare: 1, filibuster: false },
+      yes: "Aanvallen", no: "Wachten", winText: "De legaten volgen je plan: aanvallen", loseText: "De legaten wilden niet aanvallen", venue: "curia",
+      winNote: "Het leger trekt ten strijde.", loseNote: "Je laat het plan varen. Dat kost je aanzien.",
+    };
+    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false, relics: relicsOf(w) }, hints: false };
+  }
   // verkiezing
   const foe = charDef(e.foe);
   const fp = w.chars[e.foe].power;
