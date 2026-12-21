@@ -1,5 +1,5 @@
 declare const process: { env: Record<string, string | undefined> };
-import { newWorld, wreduce, actionsFor, LAWS, CHARS, BUILDS, PROV_INFO, TACTICS, canUpgrade, deckOf, type World } from "../src/campaign/world";
+import { newWorld, wreduce, actionsFor, LAWS, CHARS, BUILDS, PROV_INFO, canUpgrade, deckOf, type World } from "../src/campaign/world";
 import { planCount, type Offer } from "../src/campaign/deck";
 import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
@@ -73,12 +73,12 @@ for (let i = 0; i < N; i++) {
     if (w.phase === "province") { w = wreduce(w, { t: "CHOOSE_PROVINCE", prov: ["transalpina", "illyricum", "macedonia", "sicilia"][Math.floor(r() * 4)] }); continue; }
     if (w.phase === "encounter") {
       const e = w.encounter!;
-      if (e.kind === "battle") { w = wreduce(w, { t: "BATTLE", tactic: TACTICS[Math.floor(r() * 3)].id }); continue; }
       const b = buildEncounter(w, e);
       const z = playZitting(newGame(i * 31 + guard, b.setup), r);
       enc++; if (z.result!.won) wins++;
       stats[e.kind + ":" + (z.result!.won ? "w" : "l")] = (stats[e.kind + ":" + (z.result!.won ? "w" : "l")] ?? 0) + 1;
-      w = wreduce(w, { t: "RESOLVE", r: { won: z.result!.won, scandal: z.scandal, margin: z.result!.you - z.result!.cato } });
+      const res = { won: z.result!.won, scandal: z.scandal, margin: z.result!.you - z.result!.cato };
+      w = wreduce(w, e.kind === "battle" ? { t: "BATTLE", r: res } : { t: "RESOLVE", r: res });
       continue;
     }
     if (w.phase === "turn") {
