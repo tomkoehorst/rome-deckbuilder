@@ -49,6 +49,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--lav);outline-of
 .wm-prov:hover{color:#000}
 .wm-city{font:700 calc(10.5px*var(--zoom))/1 Nunito,sans-serif;color:#3D3A44;text-shadow:0 0 3px #fff,0 0 6px rgba(255,255,255,.8);padding-left:9px;margin-left:4px}
 .wm-city::before{content:"";position:absolute;left:0;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#7A1F1A;box-shadow:0 0 0 1.5px #fff}
+.wm-town{font:600 calc(9px*var(--zoom))/1 Nunito,sans-serif;color:#4A4650;text-shadow:0 0 3px #fff,0 0 5px rgba(255,255,255,.8);padding-left:7px;margin-left:3px;pointer-events:none}
+.wm-town::before{content:"";position:absolute;left:0;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:#A06B52;box-shadow:0 0 0 1px #fff}
 .wm-sea{font:italic 600 calc(13px*var(--zoom))/1 Cinzel,Georgia,serif;letter-spacing:.25em;color:rgba(40,78,110,.75)}
 .wm-coin{display:flex;align-items:center;gap:4px;margin-top:-28px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
 .wm-coin i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#F2DFA8,#C9A660 60%,#8E6E36);border:3px solid var(--ring);font:700 10px/1 Cinzel,serif;color:#4E3A1A;font-style:normal}

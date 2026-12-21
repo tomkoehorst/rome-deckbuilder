@@ -108,6 +108,15 @@ const ROUTES: [number, number][][] = [
   [[5.9, 43.15], [7.1, 43.45], [8.3, 43.95], [8.85, 44.3]],
   [[12.6, 37.6], [12.0, 37.4], [11.0, 37.3], [10.4, 37.2]],
 ];
+// kleinere steden: alleen zichtbaar als je ingezoomd bent
+const TOWNS: { t: string; lon: number; lat: number }[] = [
+  { t: "Verona", lon: 10.99, lat: 45.44 }, { t: "Aquileia", lon: 13.37, lat: 45.77 }, { t: "Ravenna", lon: 12.2, lat: 44.42 },
+  { t: "Arretium", lon: 11.88, lat: 43.46 },
+  { t: "Ostia", lon: 12.29, lat: 41.75 }, { t: "Neapolis", lon: 14.25, lat: 40.85 },
+  { t: "Rhegium", lon: 15.65, lat: 38.11 }, { t: "Messana", lon: 15.55, lat: 38.19 },
+  { t: "Lilybaeum", lon: 12.43, lat: 37.8 }, { t: "Carthago", lon: 10.32, lat: 36.85 }, { t: "Narbo", lon: 3.0, lat: 43.18 },
+  { t: "Dyrrhachium", lon: 19.45, lat: 41.32 }, { t: "Corinthus", lon: 22.88, lat: 37.91 },
+];
 // moerassen
 const MARSH: [number, number, number][] = [[13.05, 41.4, 0.22], [12.25, 44.85, 0.3], [18.6, 45.9, 0.7], [17.4, 45.3, 0.35], [8.7, 39.9, 0.15]];
 
@@ -206,6 +215,18 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     for (const s of seeds) { const d = ((wl - s.lon) * COS) ** 2 + (wa - s.lat) ** 2; if (d < bd) { bd = d; best = s.p; } }
     prov[y * PW + x] = bd < 1.35 * 1.35 ? best : 255;
   }
+  // nette regiogrenzen: twee keer een meerderheidsfilter (3x3) haalt de rafelrandjes en losse pixels weg
+  for (let pass = 0; pass < 2; pass++) {
+    const src = prov.slice();
+    for (let y = 1; y < PH - 1; y++) for (let x = 1; x < PW - 1; x++) {
+      const i = y * PW + x; if (!src[i]) continue;
+      const cnt = new Map<number, number>();
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { const q = src[i + j * PW + k]; if (q) cnt.set(q, (cnt.get(q) ?? 0) + 1); }
+      let bq = src[i], bc = cnt.get(src[i]) ?? 0;
+      for (const [q, c] of cnt) if (c > bc) { bq = q; bc = c; }
+      prov[i] = bq;
+    }
+  }
   const provAt = (lon: number, lat: number) => {
     const x = Math.round(((lon - B.lon0) / (B.lon1 - B.lon0)) * (PW - 1)), y = Math.round(((B.lat1 - lat) / (B.lat1 - B.lat0)) * (PH - 1));
     if (x < 0 || y < 0 || x >= PW || y >= PH) return 0;
@@ -219,7 +240,8 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     const i = y * PW + x, id = prov[i]; if (!id) continue;
     if (id !== 255) provPixels[id - 1].push(i);
     const n = [prov[i - 1], prov[i + 1], prov[i - PW], prov[i + PW]];
-    if (n.some((o) => o && o !== id)) edgeKind[i] = 1; else if (cov[i] < 1) edgeKind[i] = 2;
+    const n2 = [prov[i - PW - 1], prov[i - PW + 1], prov[i + PW - 1], prov[i + PW + 1]];
+    if (n.some((o) => o && o !== id) || (y % 2 === 0 && n2.some((o) => o && o !== id))) edgeKind[i] = 1; else if (cov[i] < 1) edgeKind[i] = 2;
   }
 
   mark("provinces");
@@ -279,7 +301,10 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
         }
         // terra incognita buiten de bekende provincies
         if (provAt(lon, lat) === 255) mixIn(col, K.terra, 0.25);
-        const shade = 1 + fine * 0.07;
+        // geschilderde schaduw: licht uit het noordwesten op de hellingen, voor reliëf in de textuur zelf
+        const gx = sampleG(fx + 1, fy) - sampleG(fx - 1, fy), gy = sampleG(fx, fy + 1) - sampleG(fx, fy - 1);
+        const lit = Math.max(-0.5, Math.min(0.5, (gx * 0.7 + gy * 0.7) * 5.5));
+        const shade = 1 + fine * 0.07 + lit * (h > 0.02 ? 0.55 : 0.2);
         col[0] *= shade; col[1] *= shade; col[2] *= shade;
       }
       const o = (y * TW + x) * 4;
@@ -489,6 +514,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
   cities.forEach((c, i) => town(c.lon, c.lat, c.name === "Roma" ? 40 : 12, c.name === "Roma" ? 0.17 : 0.06, i + 3));
   const VILLAGES: [number, number][] = [[11.25, 43.77], [13.37, 45.77], [14.78, 41.13], [16.87, 41.12], [15.55, 38.19], [13.36, 38.11], [12.43, 37.8], [8.53, 39.9], [10.95, 44.65], [11.34, 44.49], [10.33, 44.8], [7.68, 45.07], [9.66, 45.7], [12.25, 41.75], [14.25, 40.83], [19.45, 41.32], [21.0, 41.1], [22.6, 38.25], [22.93, 37.94], [21.8, 39.36], [24.4, 40.95], [10.6, 35.82], [16.6, 41.2], [18.17, 40.35], [14.18, 42.47], [6.9, 43.7], [5.05, 43.53], [8.95, 39.7], [16.37, 39.3]];
   VILLAGES.forEach(([lon, lat], i) => town(lon, lat, 4, 0.03, i * 11 + 50));
+  TOWNS.forEach((t, i) => town(t.lon, t.lat, 7, 0.045, i * 5 + 90));
   for (const [list, g, m] of [[houses, houseGeo, wallMat], [roofs, roofGeo, roofMat]] as const) {
     const im = new THREE.InstancedMesh(g, m, list.length);
     list.forEach((mt, i) => im.setMatrixAt(i, mt));
@@ -635,6 +661,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
       lbls.push({ el: c, v: new THREE.Vector3(toX(p.city.lon), ground(p.city.lon, p.city.lat) + 0.05, toZ(p.city.lat)), max: 11 });
     }
   }
+  for (const t of TOWNS) { const el = document.createElement("span"); el.className = "wm-town"; el.textContent = t.t; overlay.appendChild(el); lbls.push({ el, v: new THREE.Vector3(toX(t.lon), ground(t.lon, t.lat) + 0.04, toZ(t.lat)), max: 6 }); }
   for (const s of SEAS) { const el = document.createElement("span"); el.className = "wm-sea"; el.textContent = s.t; overlay.appendChild(el); lbls.push({ el, v: new THREE.Vector3(toX(s.lon), 0.02, toZ(s.lat)), min: 4 }); }
   for (const r of RIVERS) if (r.label) { const el = document.createElement("span"); el.className = "wm-river"; el.textContent = r.t; overlay.appendChild(el); lbls.push({ el, v: new THREE.Vector3(toX(r.label[0]), ground(r.label[0], r.label[1]) + 0.02, toZ(r.label[1])), max: 9 }); }
   for (const m of MOUNTS) { const el = document.createElement("span"); el.className = "wm-mount"; el.textContent = m.t; overlay.appendChild(el); lbls.push({ el, v: new THREE.Vector3(toX(m.lon), ground(m.lon, m.lat) + 0.1, toZ(m.lat)), max: 13, min: 2.5 }); }
