@@ -11,7 +11,7 @@ export interface Terrain { w: number; h: number; bounds: { lon0: number; lon1: n
 export type MapMode = "politiek" | "terrein";
 export type ProvVis = { id: string; owner: "rome" | "vrij"; color: string; label: string; sub?: string };
 export type Marker = { id: string; name: string; prov: string; color: string; player?: boolean; army?: boolean; title?: string };
-export type MapState = { provs: ProvVis[]; selected: string; markers: Marker[]; mode: MapMode; sites?: { id: string; kind: SiteKind; prov: string; color?: string }[]; patron?: string[] };
+export type MapState = { provs: ProvVis[]; selected: string; markers: Marker[]; mode: MapMode; sites?: { id: string; kind: SiteKind; prov: string; color?: string }[]; patron?: string[]; hideRome?: boolean };
 export interface WorldMap {
   backend: string;
   update(s: MapState): void;
@@ -764,6 +764,7 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
   function update(s: MapState) {
     const needPol = !state || state.mode !== s.mode || JSON.stringify(state.provs.map((p) => p.color + p.owner)) !== JSON.stringify(s.provs.map((p) => p.color + p.owner));
     state = s;
+    rome.visible = !s.hideRome;
     for (const pv of s.provs) {
       const l = provLabels.get(pv.id); if (!l) continue;
       l.el.innerHTML = `<b>${pv.label}</b>${pv.sub ? `<small>${pv.sub}</small>` : ""}`;

@@ -2,7 +2,7 @@
 // Licht kaartbeheer, vrije geschiedenis met bekende personages. Alle belangrijke momenten
 // worden uitgespeeld met je kaartstapel (zie encounters.ts); de rest gebeurt hier.
 import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
-import { startDeck, rewardOffers, MIN_DECK, PLAN_CARDS, PLAN_RELICS, type Offer } from "./deck";
+import { startDeck, rewardOffers, MIN_DECK, PLAN_CARDS, PLAN_RELICS, PLAN_IDS, planCount, type Offer } from "./deck";
 import { RELICS } from "../zitting/relics";
 import { CARDS, effectText } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
@@ -1289,6 +1289,18 @@ export function wreduce(prev: World, a: WAction): World {
         const lr = w.lastResult;
         const offers = rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w));
         // In de proloog bouw je je stapel sneller op: de plannen uit stap 3 en 5 leveren drie kaarten
+        if (proTag === "c5") {
+          // Je eerder gekozen plan wordt eerst aangeboden, met drie kaarten
+          const d0 = deckOf(w);
+          const best = [...PLAN_IDS].sort((x, y) => planCount(d0, y) - planCount(d0, x))[0];
+          if (planCount(d0, best) >= 2) {
+            const own = PLAN_CARDS[best].filter((id) => !d0.includes(id)).slice(0, 3);
+            const i = offers.findIndex((o) => o.plan === best);
+            const o2 = { plan: best, cards: own } as Offer;
+            if (i >= 0) offers.splice(i, 1);
+            offers.unshift(o2); if (offers.length > 3) offers.length = 3;
+          }
+        }
         if (proTag === "c3" || proTag === "c5") for (const o of offers) {
           const extra = o.cards.length === 2 ? PLAN_CARDS[o.plan].find((id) => !deckOf(w).includes(id) && !o.cards.includes(id)) : undefined;
           if (extra) o.cards.push(extra);
