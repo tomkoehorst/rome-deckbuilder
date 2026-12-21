@@ -12,7 +12,7 @@ export function startDeck(skills: Record<Skill, number>): string[] {
 }
 
 /** Kaarten die horen bij vrienden, huwelijk en ambt. Die komen en gaan met je situatie. */
-export const SITUATION_CARDS = ["gravitas", "pompeius", "filippica", "clementia", "huwelijk", "fasces", "praetexta"];
+export const SITUATION_CARDS = ["gravitas", "pompeius", "filippica", "clementia", "huwelijk", "fasces", "praetexta", "b_haven", "b_markt", "b_basiliek", "b_bad"];
 
 export const MIN_DECK = 6;
 

@@ -105,6 +105,15 @@ export const CARDS: Record<string, Card> = {
     zaal: { ap: 1, draw: 1 }, gangName: "Lictoren voor de deur", gang: { ap: 2, scandal: 1 } },
   praetexta: { id: "praetexta", name: "Toga praetexta", latin: "De purperen zoom van het ambt", cost: 0, rhet: null, appeal: null,
     zaal: { draw: 2 }, gangName: "Ambtelijke gunsten", gang: { sway: 2, scandal: 1 } },
+  // Kaarten van gebouwen die je op de kaart neerzet (campagne). Weg als een rivaal de plek overneemt.
+  b_haven: { id: "b_haven", name: "Schepen uit het oosten", latin: "De kaden liggen vol", cost: 0, rhet: null, appeal: "geld", plan: "patronaat",
+    zaal: { denarii: 15, draw: 1 }, gangName: "Smokkelwaar", gang: { denarii: 30, scandal: 2 } },
+  b_markt: { id: "b_markt", name: "Het marktplein", latin: "Kooplieden kennen je naam", cost: 1, rhet: "arg", appeal: "geld", plan: "patronaat",
+    zaal: { sway: 1, denarii: 10 }, gangName: "Krediet voor vrienden", gang: { sway: 3, pledge: 1, scandal: 1 } },
+  b_basiliek: { id: "b_basiliek", name: "De rechtszaal", latin: "Recht spreken onder je eigen dak", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
+    zaal: { sway: 1, cashPledge: 1 }, gangName: "Getuigen kopen", gang: { sway: 4, scandal: 2 } },
+  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null, plan: "patronaat", keywords: ["behoud"],
+    zaal: { pledge: 1, draw: 1 }, gangName: "Fluisteren in de stoom", gang: { pledge: 2, ap: 1, scandal: 1 } },
 };
 
 // Beloningskaarten: komen alleen in je stapel als je ze na een gewonnen confrontatie kiest.
@@ -125,7 +134,7 @@ Object.assign(CARDS, {
 Object.assign(CARDS, {
   // Wandelgang
   dossier: { id: "dossier", name: "Het dossier", latin: "Wat hij liever verzwijgt", cost: 1, rhet: "arg", appeal: null, plan: "schandaal",
-    zaal: { sway: 1, draw: 1 }, gangName: "Compromat", gang: { sway: 1, swayPerScandal: 1, scandal: 1 } },
+    zaal: { sway: 1, draw: 1 }, gangName: "Compromat", gang: { sway: 2, swayPerScandal: 1, scandal: 1 } },
   opruiing: { id: "opruiing", name: "Opruiing", latin: "De straat luistert", cost: 2, rhet: null, appeal: null, plan: "schandaal",
     zaal: { sway: 2 }, gangName: "De straat opzetten", gang: { swayAll: 1, scandal: 2 } },
   reiniging: { id: "reiniging", name: "Een reinigingsoffer", latin: "Lustratio", cost: 1, rhet: null, appeal: null, plan: "schandaal",
@@ -146,15 +155,15 @@ Object.assign(CARDS, {
     zaal: { sway: 1, draw: 1 }, gangName: "Een gehuurde claque", gang: { sway: 2, scandal: 1 } },
   // Patronaat
   mecenas: { id: "mecenas", name: "Mecenaat", latin: "Wie betaalt, bepaalt", cost: 1, rhet: "arg", appeal: "geld", plan: "patronaat",
-    zaal: { sway: 1, swayPerDenarii: 1 }, gangName: "Schenking in het geheim", gang: { sway: 3, swayPerDenarii: 1, denarii: -20, scandal: 1 } },
+    zaal: { sway: 2, swayPerDenarii: 1 }, gangName: "Schenking in het geheim", gang: { sway: 3, swayPerDenarii: 2, denarii: -20, scandal: 1 } },
   uitdeling: { id: "uitdeling", name: "Uitdeling aan de cliënten", latin: "Sportula", cost: 1, rhet: null, appeal: "geld", plan: "patronaat",
     zaal: { denarii: -20, pledge: 2 }, gangName: "Een zak zilver in het donker", gang: { denarii: -30, pledge: 3, scandal: 1 } },
   lastercampagne: { id: "lastercampagne", name: "Lastercampagne", latin: "Calumnia", cost: 1, rhet: "arg", appeal: null, plan: "schandaal",
-    zaal: { sway: 1 }, gangName: "Pamfletten in de nacht", gang: { sway: 2, swayPerScandal: 1, scandal: 1 } },
+    zaal: { sway: 1 }, gangName: "Pamfletten in de nacht", gang: { sway: 3, swayPerScandal: 1, scandal: 1 } },
   gelekt: { id: "gelekt", name: "Een gelekte brief", latin: "Epistula", cost: 2, rhet: null, appeal: null, plan: "schandaal",
     zaal: { cancel: true }, gangName: "Alles publiek maken", gang: { cancel: true, draw: 2, scandal: 2 } },
   bloedvete: { id: "bloedvete", name: "Bloedvete", latin: "Inimicitia", cost: 0, rhet: null, appeal: null, plan: "schandaal", keywords: ["eenmalig"],
-    zaal: { sway: 1 }, gangName: "Een afrekening in het donker", gang: { sway: 4, scandal: 2 } },
+    zaal: { sway: 1 }, gangName: "Een afrekening in het donker", gang: { sway: 6, scandal: 2 } },
   amnestie: { id: "amnestie", name: "Amnestie", latin: "Oblivio", cost: 2, rhet: null, appeal: null, plan: "schandaal",
     zaal: { scandalDown: 3, ap: 1 }, gangName: "Een stille afkoop", gang: { swayAll: 1, scandal: 1 } },
   senaatsbesluit: { id: "senaatsbesluit", name: "Een oud senaatsbesluit", latin: "Senatus consultum", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
@@ -165,7 +174,7 @@ Object.assign(CARDS, {
     zaal: { pledge: 1 }, gangName: "Een vervalste stamboom", gang: { pledge: 2, scandal: 1 } },
   princeps: { id: "princeps", name: "Princeps senatus", latin: "De eerste die spreekt", cost: 1, rhet: null, appeal: "traditie", plan: "traditie", keywords: ["eenmalig"],
     zaal: { pledgeLeaning: 2 }, gangName: "Een verklaring zonder bewijs", gang: { pledgeLeaning: 3, scandal: 1 } },
-  retorisch: { id: "retorisch", name: "Retorische vraag", latin: "Quo usque tandem?", cost: 0, rhet: "arg", appeal: null, plan: "redenaar",
+  retorisch: { id: "retorisch", name: "Retorische vraag", latin: "Quo usque tandem?", cost: 1, rhet: "arg", appeal: null, plan: "redenaar",
     zaal: { swayPerPlayed: 1 }, gangName: "Een ingestudeerde vraag", gang: { sway: 1, scandal: 1 } },
   pathos: { id: "pathos", name: "Pathos", latin: "Een traan op het juiste moment", cost: 1, rhet: "per", appeal: null, plan: "redenaar",
     zaal: { sway: 1, swayPerPlayed: 1 }, gangName: "Gehuurde klaagvrouwen", gang: { sway: 3, scandal: 1 } },
@@ -174,7 +183,7 @@ Object.assign(CARDS, {
   lofrede: { id: "lofrede", name: "Lofrede", latin: "Laudatio", cost: 1, rhet: "ex", appeal: null, plan: "redenaar",
     zaal: { sway: 1, pledge: 1, draw: 1 }, gangName: "Overdreven lof", gang: { sway: 3, scandal: 1 } },
   landgoed: { id: "landgoed", name: "De oogst van je landgoed", latin: "Fructus", cost: 0, rhet: null, appeal: "geld", plan: "patronaat",
-    zaal: { denarii: 20 }, gangName: "De boeken bijwerken", gang: { denarii: 40, scandal: 1 } },
+    zaal: { denarii: 30 }, gangName: "De boeken bijwerken", gang: { denarii: 50, scandal: 1 } },
   gastmaal: { id: "gastmaal", name: "Een gastmaal", latin: "Convivium", cost: 2, rhet: "arg", appeal: "geld", plan: "patronaat",
     zaal: { sway: 2, swayPerDenarii: 1, denarii: -20 }, gangName: "Een orgie voor de adel", gang: { swayAll: 1, denarii: -30, scandal: 1 } },
   beschermheer: { id: "beschermheer", name: "Beschermheer van de stad", latin: "Patronus", cost: 1, rhet: null, appeal: "geld", plan: "patronaat",
@@ -473,7 +482,7 @@ export function reduce(prev: State, a: Action): State {
       let extra = 0;
       if (a.target) {
         extra += (e.swayPerScandal ?? 0) * s.scandal;
-        extra += (e.swayPerPlayed ?? 0) * Math.min(4, s.played);
+        extra += (e.swayPerPlayed ?? 0) * Math.min(3, s.played);
         const rfx = relicFx(s.relics);
         extra += (e.swayPerDenarii ?? 0) * Math.min(rfx.richCap ? 6 : 4, Math.floor(s.denarii / 30));
         if (a.mode === "gang" && rfx.gangBonus && s.scandal >= 3 && (e.sway || extra)) { extra += 1; s.log.push({ text: "Vuile handen: +1 verschuiving.", tone: "note" }); }
@@ -594,7 +603,7 @@ export function effectText(c: Card, mode: "zaal" | "gang"): string {
   if (e.cancel) p.push("Verijdel één plan van je tegenstander");
   if (e.sway) p.push(`+${e.sway} bij een groep`);
   if (e.swayPerScandal) p.push(`+${e.swayPerScandal} per Schandaal dat je hebt`);
-  if (e.swayPerPlayed) p.push(`+${e.swayPerPlayed} per kaart die je al speelde (max. 4)`);
+  if (e.swayPerPlayed) p.push(`+${e.swayPerPlayed} per kaart die je al speelde (max. 3)`);
   if (e.swayPerDenarii) p.push(`+${e.swayPerDenarii} per 30 denarii (max. 4)`);
   if (e.cashPledge) p.push(`wissel hun toezegging in: +${e.cashPledge} per toezegging`);
   if (e.swayAll) p.push(`+${e.swayAll} bij alle groepen`);

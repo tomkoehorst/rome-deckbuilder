@@ -1,5 +1,5 @@
 declare const process: { env: Record<string, string | undefined> };
-import { newWorld, wreduce, actionsFor, LAWS, CHARS, TACTICS, canUpgrade, deckOf, type World } from "../src/campaign/world";
+import { newWorld, wreduce, actionsFor, LAWS, CHARS, BUILDS, PROV_INFO, TACTICS, canUpgrade, deckOf, type World } from "../src/campaign/world";
 import { planCount, type Offer } from "../src/campaign/deck";
 import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
@@ -21,8 +21,14 @@ function playZitting(st: State, _r: () => number): State {
   if (s.phase === "prep") throw new Error("vastgelopen in de voorbereiding");
   while (s.phase === "play") {
     for (let g = 0; g < 20; g++) {
+      if (process.env.BOT === "novice") {
+        // Een beginner: speelt de eerste kaart die kan, zaalkant, zonder te rekenen
+        const ms = moves(s).filter((m) => m.mode === "zaal");
+        if (!ms.length) break;
+        s = reduce(s, ms[Math.floor(_r() * ms.length)]); continue;
+      }
       let best: any = null, bv = value(reduce(s, { type: "END_TURN" })) + s.ap * 3;
-      for (const m of moves(s)) { const n = reduce(s, m); if (n === s) continue; const v = value(reduce(n, { type: "END_TURN" })) + n.ap * 3; if (v > bv) { bv = v; best = m; } }
+      for (const m of moves(s)) { if (process.env.BOT === "zaal" && m.mode === "gang") continue; const n = reduce(s, m); if (n === s) continue; const v = value(reduce(n, { type: "END_TURN" })) + n.ap * 3; if (v > bv) { bv = v; best = m; } }
       if (!best) break; s = reduce(s, best);
     }
     s = reduce(s, { type: "END_TURN" });
@@ -78,7 +84,7 @@ for (let i = 0; i < N; i++) {
     if (w.phase === "turn") {
       if (w.actions <= 0) { w = wreduce(w, { t: "END_TURN" }); continue; }
       const prov = w.player.loc;
-      const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none");
+      const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none" && !(process.env.NOBUILD && a.id === "build"));
       const pri = ["election", "law", "campaign", "govern", "prosecute", "marry", "estate", "patron", "study", "build", "network", "games", "bandits", "travel"];
       acts.sort((a, b) => pri.indexOf(a.id) - pri.indexOf(b.id));
       // terug naar Rome als daar iets te doen is
@@ -86,7 +92,7 @@ for (let i = 0; i < N; i++) {
       const a = away && !acts.some((x) => ["govern", "campaign", "estate", "patron"].includes(x.id)) ? away : acts.filter((x) => x.id !== "travel" || (w.player.denarii >= 90 && !w.estates.includes("campania")))[0];
       if (!a) { w = wreduce(w, { t: "END_TURN" }); continue; }
       const target = a.id === "network" ? CHARS.filter((c) => w.chars[c.id].alive).sort((x, y) => w.chars[y.id].rel - w.chars[x.id].rel)[0]?.id : a.target;
-      const choice = a.id === "law" ? LAWS.find((l) => !w.player.laws.includes(l.id))?.id : a.id === "marry" ? "ridder" : a.id === "build" ? "tempel" : a.id === "athens" ? "spreken" : undefined;
+      const choice = a.id === "law" ? LAWS.find((l) => !w.player.laws.includes(l.id))?.id : a.id === "marry" ? "ridder" : a.id === "build" ? BUILDS.find((b) => !w.buildings.some((x) => x.prov === w.player.loc && x.kind === b.id && x.owner === "player") && (!b.coast || PROV_INFO[w.player.loc]?.land === "kust"))?.id : a.id === "x" ? "tempel" : a.id === "athens" ? "spreken" : undefined;
       const n = wreduce(w, { t: "ACT", id: a.id, target, choice });
       if (n === w) { w = wreduce(w, { t: "END_TURN" }); continue; }
       w = n;
@@ -101,7 +107,13 @@ for (let i = 0; i < N; i++) {
   stats.kids = (stats.kids ?? 0) + w.family.filter((k) => k.father && k.born < 80 && k.traits[0] !== "Voorvader").length / N;
   stats.successions = (stats.successions ?? 0) + (w.playerKin !== "k3" ? 1 : 0);
   stats.estates = (stats.estates ?? 0) + w.estates.length / N;
-  stats.buildings = (stats.buildings ?? 0) + w.buildings.length / N;
+  const mine = w.buildings.filter((b) => b.owner === "player").length;
+  stats.buildings = (stats.buildings ?? 0) + mine / N;
+  stats.verloren = (stats.verloren ?? 0) + (w.lost ?? 0) / N;
+  stats.rivalenbouw = (stats.rivalenbouw ?? 0) + w.buildings.filter((b) => b.owner !== "player").length / N;
+  const bk = mine === 0 ? "0" : mine <= 2 ? "1-2" : "3+";
+  stats["n@b" + bk] = (stats["n@b" + bk] ?? 0) + 1;
+  if (top === "consul") stats["consul@b" + bk] = (stats["consul@b" + bk] ?? 0) + 1;
   stats.deck = (stats.deck ?? 0) + w.deck.length / N;
   stats.upgraded = (stats.upgraded ?? 0) + w.deck.filter((id) => id.endsWith("+")).length / N;
   // Diepgang: facties, deugden, keerpunten, beloften en vetes

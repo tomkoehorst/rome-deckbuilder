@@ -11,7 +11,7 @@ export interface Terrain { w: number; h: number; bounds: { lon0: number; lon1: n
 export type MapMode = "politiek" | "terrein";
 export type ProvVis = { id: string; owner: "rome" | "vrij"; color: string; label: string; sub?: string };
 export type Marker = { id: string; name: string; prov: string; color: string; player?: boolean; army?: boolean; title?: string };
-export type MapState = { provs: ProvVis[]; selected: string; markers: Marker[]; mode: MapMode; sites?: { id: string; kind: "villa" | "tempel" | "aquaduct" | "theater"; prov: string }[]; patron?: string[] };
+export type MapState = { provs: ProvVis[]; selected: string; markers: Marker[]; mode: MapMode; sites?: { id: string; kind: SiteKind; prov: string; color?: string }[]; patron?: string[] };
 export interface WorldMap {
   backend: string;
   update(s: MapState): void;
@@ -120,8 +120,8 @@ const TOWNS: { t: string; lon: number; lat: number }[] = [
 // moerassen
 const MARSH: [number, number, number][] = [[13.05, 41.4, 0.22], [12.25, 44.85, 0.3], [18.6, 45.9, 0.7], [17.4, 45.3, 0.35], [8.7, 39.9, 0.15]];
 
-export type SiteKind = "villa" | "tempel" | "aquaduct" | "theater";
-export type Site = { id: string; kind: SiteKind; prov: string };
+export type SiteKind = "villa" | "tempel" | "aquaduct" | "theater" | "haven" | "markt" | "basiliek" | "bad";
+export type Site = { id: string; kind: SiteKind; prov: string; color?: string };
 
 export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, terrain: Terrain, provDefs: ProvDef[], opts: {
   onSelect: (prov: string) => void; reducedMotion: boolean; forceWebGL?: boolean;
@@ -633,9 +633,22 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     } else if (kind === "aquaduct") {
       for (let i = 0; i < 6; i++) { add(new THREE.BoxGeometry(0.008, 0.05, 0.012), stone, -0.05 + i * 0.02, 0.025, 0); }
       add(new THREE.BoxGeometry(0.12, 0.01, 0.014), stone, 0, 0.055, 0);
-    } else {
+    } else if (kind === "theater") {
       const t = add(new THREE.TorusGeometry(0.035, 0.012, 6, 16, Math.PI), stone, 0, 0.004, 0); t.rotation.x = -Math.PI / 2;
       add(new THREE.BoxGeometry(0.07, 0.03, 0.008), stone, 0, 0.015, 0.002);
+    } else if (kind === "haven") {
+      add(new THREE.BoxGeometry(0.1, 0.01, 0.03), stone, 0, 0.005, 0);
+      add(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 6), stone, -0.04, 0.03, 0.02); add(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 6), stone, 0.04, 0.03, 0.02);
+      add(new THREE.BoxGeometry(0.04, 0.025, 0.03), roofMat, 0, 0.022, -0.01);
+    } else if (kind === "markt") {
+      for (const x of [-0.035, 0, 0.035]) { const r = add(new THREE.ConeGeometry(0.02, 0.02, 4), roofMat, x, 0.03, 0); r.rotation.y = Math.PI / 4; add(new THREE.CylinderGeometry(0.002, 0.002, 0.025, 4), stone, x, 0.013, 0); }
+    } else if (kind === "basiliek") {
+      add(new THREE.BoxGeometry(0.1, 0.03, 0.045), stone, 0, 0.015, 0);
+      add(new THREE.BoxGeometry(0.105, 0.008, 0.05), goldRoof, 0, 0.034, 0);
+    } else {
+      add(new THREE.BoxGeometry(0.06, 0.02, 0.05), stone, 0, 0.01, 0);
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 12), goldRoof, 0, 0.026, 0);
+      add(new THREE.SphereGeometry(0.02, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), stone, 0, 0.032, 0);
     }
     g.scale.setScalar(1.25);
     return g;
@@ -789,7 +802,9 @@ export async function createWorldMap(host: HTMLElement, overlay: HTMLElement, te
     for (const st of s.sites ?? []) {
       const k = perSite.get(st.prov) ?? 0; perSite.set(st.prov, k + 1);
       if (siteObjs.has(st.id)) continue;
-      const g = siteModel(st.kind); g.position.copy(sitePos(st.prov, k)); g.rotation.y = k * 1.3; scene.add(g); siteObjs.set(st.id, g);
+      const g = siteModel(st.kind);
+      if (st.color) g.traverse((o: any) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(st.color), 0.55); } });
+      g.position.copy(sitePos(st.prov, k)); g.rotation.y = k * 1.3; scene.add(g); siteObjs.set(st.id, g);
       g.scale.setScalar(0.01); g.userData.grow = 0;
     }
     for (const [id, g] of siteObjs) if (!want.has(id)) { scene.remove(g); siteObjs.delete(id); }
