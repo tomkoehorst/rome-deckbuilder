@@ -89,9 +89,10 @@ export function deckOf(p: Pro): string[] {
 }
 
 export function trialSetup(): Setup {
+  // De oefenzitting is winbaar als je de tips volgt: een zwakkere aanklager en een uitweg uit Schandaal (Reinigingsoffer)
   return {
-    scenario: TRIAL, denarii: 30, scandal: 0, lean: {}, prep: false,
-    deck: ["captatio", "captatio", "exemplum", "schatkist", "galliers", "peroratio", "peroratio", "interruptie"],
+    scenario: { ...TRIAL, power: { speech: 2, final: 3, second: 0, secondFrom: 99, glare: 1, filibuster: false } }, denarii: 30, scandal: 0, lean: {}, prep: false,
+    deck: ["captatio", "captatio", "exemplum", "schatkist", "galliers", "peroratio", "peroratio", "interruptie", "reiniging"],
   };
 }
 export function senateSetup(p: Pro): Setup {
