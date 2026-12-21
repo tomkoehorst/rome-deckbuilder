@@ -5,7 +5,7 @@ import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
 
 const f = (l: number) => l * 0.2;
-function value(s: State) { let v = 0; for (const g of s.groups) v += g.votes * (f(g.lean) + Math.min(g.pledge, 3) * 0.08); return v - s.scandal * 20 + s.speech * 6; }
+function value(s: State) { let v = 0; for (const g of s.groups) v += g.votes * (f(g.lean) + Math.min(g.pledge, 3) * 0.08); return v - s.scandal * +(process.env.SW ?? 10) + s.speech * 6; }
 function moves(s: State) {
   const out: any[] = [];
   for (const h of s.hand) { const c = CARDS[h.id];
