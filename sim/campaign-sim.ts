@@ -77,7 +77,7 @@ for (let i = 0; i < N; i++) {
     if (w.phase === "turn") {
       if (w.actions <= 0) { w = wreduce(w, { t: "END_TURN" }); continue; }
       const prov = w.player.loc;
-      const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none");
+      const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none" && !(process.env.NOBUILD && a.id === "build"));
       const pri = ["election", "law", "campaign", "govern", "prosecute", "marry", "estate", "patron", "study", "build", "network", "games", "bandits", "travel"];
       acts.sort((a, b) => pri.indexOf(a.id) - pri.indexOf(b.id));
       // terug naar Rome als daar iets te doen is
