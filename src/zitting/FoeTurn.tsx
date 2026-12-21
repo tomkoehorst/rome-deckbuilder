@@ -169,10 +169,9 @@ export function FoeTurn({ s, onBeat, onDone }: { s: State; onBeat: (b: Beat) => 
       {i >= steps.length && (
         <div key="outro" className="foe-rise mx-auto w-full max-w-xl rounded-3xl bg-panel/95 p-4 shadow-lift">
           <div className="text-xs font-bold uppercase tracking-wide text-mute">Na deze beurt</div>
-          <div className="mt-1 flex justify-between text-sm font-bold"><span>{s.sc.yes}: {t.you}</span><span className="font-semibold text-mute">Onbeslist: {t.abstain}</span><span>{s.sc.no}: {t.cato}</span></div>
+          <div className="mt-1 flex justify-between text-sm font-bold"><span>{s.sc.yes}: {t.you}</span><span>{s.sc.no}: {t.cato}</span></div>
           <div className="mt-1 flex h-3 overflow-hidden rounded-full bg-stone">
             <div className="bar bg-sage" style={{ width: `${(t.you / (t.you + t.cato + t.abstain)) * 100}%` }} />
-            <div className="bar" style={{ width: `${(t.abstain / (t.you + t.cato + t.abstain)) * 100}%` }} />
             <div className="bar bg-coral" style={{ width: `${(t.cato / (t.you + t.cato + t.abstain)) * 100}%` }} />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

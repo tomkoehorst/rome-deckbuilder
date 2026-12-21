@@ -23,16 +23,17 @@ export type Built = { setup: Setup; hints: boolean };
 
 /** Hoe zwaar de tegenstanders zijn: elk drietal jaren worden ze sterker, net zoals jouw stapel groeit. */
 export function escalation(w: World): number {
-  return w.turn >= 6 ? 2 : w.turn >= 3 ? 1 : 0;
+  return w.turn >= 8 ? 4 : w.turn >= 6 ? 3 : w.turn >= 4 ? 2 : w.turn >= 2 ? 1 : 0;
 }
 
 export function buildEncounter(w: World, e: Encounter): Built {
   const b = buildBase(w, e);
   // Een debat over de agenda van een factie is zwaarder: je staat tegenover haar leider zelf
-  const x = escalation(w) + (e.kind === "senate" && e.source === "stemming" ? 1 : 0);
+  // Sinds de grotere hand en de percentages staan de tegenstanders er een punt sterker voor
+  const x = escalation(w) + 2 + (e.kind === "senate" && e.source === "stemming" ? 1 : 0);
   if (x && !(e.kind === "trial" && e.role === "tutorial")) {
     const pw = b.setup.scenario.power;
-    b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 2 ? 1 : 0) } };
+    b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 3 ? 1 : 0) + (x >= 5 ? 1 : 0) } };
   }
   return b;
 }

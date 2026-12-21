@@ -339,7 +339,11 @@ function rivalFor(w: World, office: Office): string {
     if (office === "praetor") return s.was.includes("quaestor") || age(c) >= 35;
     return s.was.includes("praetor") || age(c) >= 40;
   });
-  if (!cands.length) return pick(w, CHARS.filter((c) => w.chars[c.id].alive)).id;
+  if (!cands.length) {
+    // Zijn alle bekende Romeinen dood of in functie, dan is de rest van de senaat een tegenstander: nooit een lege lijst
+    const alive = CHARS.filter((c) => w.chars[c.id].alive);
+    return pick(w, alive.length ? alive : CHARS).id;
+  }
   cands.sort((a, b) => w.chars[b.id].power - w.chars[a.id].power + (rnd(w) - 0.5) * 3);
   return cands[0].id;
 }

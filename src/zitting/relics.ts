@@ -15,8 +15,13 @@ export type RelicEffect = {
   retain?: number;        // zoveel kaarten blijven aan het eind van de beurt in je hand
   discount?: boolean;     // de eerste kaart van elke beurt kost 1 minder
   scandalStart?: number;  // je begint met minder (negatief) of meer Schandaal
+  // Relics die maar bij één bouwplan werken
+  gangBonus?: boolean;    // Wandelgang: bij Schandaal 3 of hoger krijgen je wandelgang-kaarten +1 verschuiving
+  cashBonus?: number;     // Mos maiorum: ingewisselde toezeggingen leveren zoveel extra op
+  rhythm?: boolean;       // Redenaar: je derde kaart van de beurt geeft +1 Auctoritas en trekt 1 kaart
+  richCap?: boolean;      // Patronaat: je denarii tellen tot 6 keer 30 mee, en je begint met +20 denarii
 };
-export type Relic = { id: string; name: string; latin?: string; text: string; fx: RelicEffect };
+export type Relic = { id: string; name: string; latin?: string; text: string; fx: RelicEffect; plan?: "schandaal" | "traditie" | "redenaar" | "patronaat" };
 
 export const RELICS: Record<string, Relic> = {
   // ambten
@@ -35,6 +40,11 @@ export const RELICS: Record<string, Relic> = {
   tempelrelic: { id: "tempelrelic", name: "Zegen van de tempel", text: "Elke groep begint met toezegging 1.", fx: { pledgeAll: 1 } },
   aquaductrelic: { id: "aquaductrelic", name: "Het water van Rome", text: "De eerste kaart van elke beurt kost 1 minder.", fx: { discount: true } },
   theaterrelic: { id: "theaterrelic", name: "Applaus van het theater", text: "Applaus levert +1 extra stem op, en Stadsvolk en Achterbank staan 1 dichter bij jou.", fx: { applause: 1, lean: { twijfelaars: 1 } } },
+  // plan-relics: alleen sterk met het bijbehorende bouwplan
+  vuilehanden: { id: "vuilehanden", name: "Vuile handen", plan: "schandaal", text: "Bij Schandaal 3 of hoger krijgen je wandelgang-kaarten +1 verschuiving. Schandaal wordt een wapen.", fx: { gangBonus: true } },
+  ereschuld: { id: "ereschuld", name: "Het schuldboek van de gens", plan: "traditie", text: "Elke toezegging die je inwisselt levert 1 extra op.", fx: { cashBonus: 1 } },
+  ritme: { id: "ritme", name: "Cadans van Hortensius", plan: "redenaar", text: "Je derde kaart van elke beurt geeft +1 Auctoritas en trekt een kaart.", fx: { rhythm: true } },
+  register: { id: "register", name: "Cliëntenregister", plan: "patronaat", text: "Je denarii tellen tot 6 keer 30 mee en je begint met +20 denarii.", fx: { richCap: true, denarii: 20 } },
   havenrelic: { id: "havenrelic", name: "Kaden vol schepen", text: "Begin elke zitting met +20 denarii.", fx: { denarii: 20 } },
   marktrelic: { id: "marktrelic", name: "Het oor van de kooplui", text: "Ridders staan 1 dichter bij jou.", fx: { lean: { ridders: 1 } } },
   basilieksrelic: { id: "basilieksrelic", name: "Een eigen rechtszaal", text: "De onthulling van je tegenstander kost 1 stem minder.", fx: { exposeShield: 1 } },
@@ -54,13 +64,14 @@ export const RELICS: Record<string, Relic> = {
 
 /** Optelsom van alle effecten van de relics die je bezit. */
 export function relicFx(ids: string[] | undefined): Required<Omit<RelicEffect, "lean">> & { lean: Record<string, number> } {
-  const t = { ap: 0, apEvery: 0, hand: 0, denarii: 0, pledgeAll: 0, lean: {} as Record<string, number>, rumorShield: false, exposeShield: 0, applause: 0, retain: 0, discount: false, scandalStart: 0 };
+  const t = { gangBonus: false, cashBonus: 0, rhythm: false, richCap: false, ap: 0, apEvery: 0, hand: 0, denarii: 0, pledgeAll: 0, lean: {} as Record<string, number>, rumorShield: false, exposeShield: 0, applause: 0, retain: 0, discount: false, scandalStart: 0 };
   for (const id of ids ?? []) {
     const f = RELICS[id]?.fx; if (!f) continue;
     t.ap += f.ap ?? 0; t.apEvery += f.apEvery ?? 0; t.hand += f.hand ?? 0; t.denarii += f.denarii ?? 0;
     t.pledgeAll += f.pledgeAll ?? 0; t.exposeShield += f.exposeShield ?? 0; t.applause += f.applause ?? 0; t.retain += f.retain ?? 0; t.scandalStart += f.scandalStart ?? 0;
     if (f.rumorShield) t.rumorShield = true;
     if (f.discount) t.discount = true;
+    if (f.gangBonus) t.gangBonus = true; if (f.rhythm) t.rhythm = true; if (f.richCap) t.richCap = true; t.cashBonus += f.cashBonus ?? 0;
     for (const [g, n] of Object.entries(f.lean ?? {})) t.lean[g] = (t.lean[g] ?? 0) + n;
   }
   return t;

@@ -7,7 +7,7 @@ import { slot, spanning } from "../audio/muziek";
 import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
-  canPlay, costOf, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
+  canPlay, costOf, forecast, lessons, sharePct, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
   type Card, type Group, type GroupId, type Interest, type State,
 } from "./logic";
 
@@ -37,20 +37,26 @@ function Clock({ s }: { s: State }) {
 
 function TallyBar({ s }: { s: State }) {
   const t = tally(s.groups);
-  const total = t.you + t.cato + t.abstain;
+  const total = t.you + t.cato;
   const pct = (n: number) => `${(n / total) * 100}%`;
   const lead = t.you > t.cato ? "Je hebt nu een meerderheid" : t.you === t.cato ? "Het staat gelijk" : `${cap(s.sc.foe)} heeft nu een meerderheid`;
+  const f = s.phase === "play" ? forecast(s) : null;
   return (
     <div>
       <div className="flex justify-between text-sm font-bold">
-        <span>{s.sc.yes}: {t.you}</span><span className="text-mute font-semibold">Onbeslist: {t.abstain}</span><span>{s.sc.no}: {t.cato}</span>
+        <span>{s.sc.yes}: {t.you} ({Math.round((t.you / total) * 100)}%)</span><span>{s.sc.no}: {t.cato} ({Math.round((t.cato / total) * 100)}%)</span>
       </div>
-      <div className="relative mt-1 flex h-4 overflow-hidden rounded-full bg-stone" role="img" aria-label={`${t.you} voor, ${t.abstain} onbeslist, ${t.cato} tegen`}>
+      <div className="relative mt-1 flex h-4 overflow-hidden rounded-full bg-stone" role="img" aria-label={`${t.you} voor, ${t.cato} tegen`}>
         <div className="bar bg-sage" style={{ width: pct(t.you) }} />
-        <div className="bar" style={{ width: pct(t.abstain) }} />
         <div className="bar bg-coral" style={{ width: pct(t.cato) }} />
+        <div className="absolute inset-y-0 left-1/2 w-0.5 bg-ink/50" />
       </div>
-      <p className="mt-1 text-xs text-mute">{lead}. Onbesliste groepen onthouden zich; wie de meeste stemmen heeft, wint.</p>
+      <p className="mt-1 text-xs text-mute">{lead}. Elke groep verdeelt haar stemmen naar haar stand: 10% meer voor jou per punt voorsprong.</p>
+      {f && (
+        <p className={`mt-1 rounded-xl px-2 py-1 text-xs font-bold ${f.won ? "bg-sage/70" : "bg-peach"}`} title="De tegenstander speelt zijn beurten uit en jij speelt niets meer.">
+          Als je nu stopt: {f.you} tegen {f.cato}, {f.won ? "je wint nog net" : `je verliest met ${f.cato - f.you}`}. {s.round < s.rounds ? "Speel je kaarten om dat om te buigen." : ""}
+        </p>
+      )}
     </div>
   );
 }
@@ -94,8 +100,8 @@ function GroupCard({ s, g, sel, onPick, fx }: { s: State; g: Group; sel: Card | 
           <p className="text-xs text-mute">{g.who}</p>
         </div>
         <div className="shrink-0 text-right">
-          <div className="text-lg font-extrabold leading-none">{g.votes}</div>
-          <div className="text-[11px] text-mute">stemmen</div>
+          <div className="text-lg font-extrabold leading-none">{sharePct(g)}%</div>
+          <div className="text-[11px] text-mute">van {g.votes} voor jou</div>
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -151,6 +157,7 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
         {c.latin && <div className="text-xs italic text-mute">{c.latin}</div>}
         <div className="mt-1 text-[11px] font-bold uppercase tracking-wide text-mute">In de zaal</div>
         <div className="text-sm">{effectText(c, "zaal")}</div>
+        {c.plan && s && <div className="mt-1 text-xs font-bold" style={{ color: PLAN_INFO[c.plan].color }}>{s.deck.filter((d) => CARDS[d]?.plan === c.plan).length} kaarten {PLAN_INFO[c.plan].name} in je stapel</div>}
         {c.keywords?.map((k) => <div key={k} className="mt-1 text-xs font-bold text-mute">{KEYWORD_TEXT[k]}</div>)}
       </>
     ) : (
@@ -322,12 +329,18 @@ function EndPanel({ s, children }: { s: State; children?: React.ReactNode }) {
   return (
     <section className={`rounded-2xl p-5 shadow-soft ${r.won ? "bg-sage" : "bg-peach"}`}>
       <h2 className="font-display text-2xl font-bold">{r.won ? s.sc.winText : s.sc.loseText}</h2>
-      <p className="mt-1">{r.you} {s.sc.yes.toLowerCase()}, {r.cato} {s.sc.no.toLowerCase()}, {r.abstain} onthoudingen. Schandaal aan het eind: {s.scandal}.</p>
+      <p className="mt-1">{r.you} {s.sc.yes.toLowerCase()}, {r.cato} {s.sc.no.toLowerCase()}. Schandaal aan het eind: {s.scandal}.</p>
       <p className="mt-1 text-sm">{r.won
         ? (s.scandal >= 3 ? "Gewonnen, maar half Rome weet hoe. Dat Schandaal zou in een hele run je volgende stap duurder maken."
           : s.sc.winNote ?? (senate ? "Een schone overwinning: de veteranen krijgen hun land en je naam groeit." : "Het forum spreekt over je. Je faam groeit."))
         : s.sc.loseNote ?? (senate ? `${cap(foe)} heeft de zaal gehouden. Probeer andere kaarten in de voorbereiding, of richt je eerder op de groepen die twijfelen.`
           : "Publius gaat in ballingschap. Maar je hebt geleerd hoe een zaal werkt: je welsprekendheid groeit.")}</p>
+      {lessons(s).length > 0 && (
+        <div className="mt-3 rounded-xl bg-panel/70 p-3 text-sm">
+          <b>{r.won ? "Wat werkte" : "Waarom het misging"}</b>
+          <ul className="mt-1 list-disc pl-5">{lessons(s).map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">{children}</div>
     </section>
   );
