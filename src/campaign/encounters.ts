@@ -19,7 +19,7 @@ function friendLean(w: World, groups: Group[]) {
   for (const f of enemyIds(w)) { const g = charDef(f).group; if (g) mod(groups, { [g]: -1 }); }
 }
 
-export type Built = { setup: Setup; hints: boolean };
+export type Built = { setup: Setup; hints: boolean; demo?: boolean };
 
 /** Hoe zwaar de tegenstanders zijn: elk drietal jaren worden ze sterker, net zoals jouw stapel groeit. */
 export function escalation(w: World): number {
@@ -31,7 +31,7 @@ export function buildEncounter(w: World, e: Encounter): Built {
   // Een debat over de agenda van een factie is zwaarder: je staat tegenover haar leider zelf
   // Sinds de grotere hand en de percentages staan de tegenstanders er een punt sterker voor
   const x = escalation(w) + 2 + (e.kind === "senate" && e.source === "stemming" ? 1 : 0);
-  if (x && !(e.kind === "trial" && e.role === "tutorial")) {
+  if (x && !(e.kind === "trial" && (e.role === "tutorial" || e.role === "demo"))) {
     const pw = b.setup.scenario.power;
     b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 3 ? 1 : 0) + (x >= 5 ? 1 : 0) } };
   }
@@ -42,6 +42,12 @@ function buildBase(w: World, e: Encounter): Built {
   const p = w.player;
   const deck = deckOf(w);
   const scandal = p.infamia >= 4 ? 1 : 0;
+  if (e.kind === "trial" && e.role === "demo") {
+    // Je leraar speelt de zitting, jij kijkt. Alleen de zaalkant, zonder Schandaal.
+    const s = trialSetup();
+    s.deck = [...s.deck.filter((id) => id !== "reiniging")];
+    return { setup: s, hints: false, demo: true };
+  }
   if (e.kind === "trial" && e.role === "tutorial") {
     const s = trialSetup();
     s.deck = [...s.deck];

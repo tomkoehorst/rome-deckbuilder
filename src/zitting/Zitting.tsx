@@ -7,7 +7,7 @@ import { slot, spanning } from "../audio/muziek";
 import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
-  canPlay, costOf, forecast, lessons, sharePct, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
+  canPlay, costOf, coachMove, coachEndWhy, forecast, lessons, sharePct, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
   type Card, type Group, type GroupId, type Interest, type State,
 } from "./logic";
 
@@ -374,7 +374,8 @@ function coachTip(s: State, sel: Sel, selCard: Card | null, need: string | null,
   return null;
 }
 
-export function Session({ s, dispatch, hints, end, title }: {
+export function Session({ s, dispatch, hints, end, title, demo }: {
+  demo?: boolean;
   s: State; dispatch: (a: Action) => void; hints?: boolean; end?: React.ReactNode; title?: string;
 }) {
   const [sel, setSel] = useState<Sel>(null);
@@ -390,6 +391,12 @@ export function Session({ s, dispatch, hints, end, title }: {
   const [beat, setBeat] = useState<Beat | null>(null);
   const stage = React.useRef<HTMLDivElement>(null);
   const narrating = !!s.foeTurn && s.foeTurn.round !== shown;
+  // Demo: je leraar speelt, jij kijkt. Elke klik is één zet, met uitleg.
+  const [why, setWhy] = useState<string | null>(null);
+  const coachStep = () => {
+    const m = coachMove(s);
+    if (m) { setWhy(m.why); dispatch(m.action); } else { setWhy(coachEndWhy(s)); dispatch({ type: "END_TURN" }); }
+  };
   useEffect(() => {
     if (narrating) stage.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }, [narrating]);
@@ -482,19 +489,26 @@ export function Session({ s, dispatch, hints, end, title }: {
           {s.phase === "play" && (
             <section className="rounded-2xl bg-panel p-4 shadow-soft">
               <Stats s={s} />
+              {demo && (
+                <div className="mt-3 rounded-2xl bg-butter p-3">
+                  <div className="text-xs font-bold uppercase tracking-wide text-mute">Je leraar speelt, jij kijkt</div>
+                  <p className="mt-1 text-sm">{why ?? "Quintus Mucius Scaevola neemt je mee de zitting in. Hij speelt zijn kaarten één voor één en legt uit wat hij doet. Klik op 'Volgende zet'."}</p>
+                  <button className="btn mt-2" autoFocus disabled={narrating} onClick={coachStep}>Volgende zet</button>
+                </div>
+              )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-2 text-sm text-mute">
                   <span>Trekstapel {s.draw.length}</span>·<span>Aflegstapel {s.discard.length}</span>
                 </div>
-                <button className={`btn ${s.round === s.rounds ? "fx-last bg-down" : ""}`} onClick={() => { setSel(null); dispatch({ type: "END_TURN" }); }}>
+                {!demo && <button className={`btn ${s.round === s.rounds ? "fx-last bg-down" : ""}`} onClick={() => { setSel(null); dispatch({ type: "END_TURN" }); }}>
                   {s.round === s.rounds ? "Laat stemmen" : "Beurt beëindigen"}
-                </button>
+                </button>}
               </div>
               <div className="mt-3 flex gap-3 overflow-x-auto pb-3 pt-2 sm:grid sm:grid-cols-3 sm:overflow-visible md:grid-cols-5">
                 {s.hand.map((h) => (
                   <div key={h.uid} data-uid={h.uid} className={`grid shrink-0 sm:shrink ${dealIdx.has(h.uid) && !narrating ? "fx-deal" : ""}`} style={{ animationDelay: `${(dealIdx.get(h.uid) ?? 0) * 90}ms` }}>
                     <CardFace c={CARDS[h.id]} s={s} selected={sel?.uid === h.uid ? sel.mode : null}
-                      onPick={(m) => pickMode(h.uid, m)} />
+                      onPick={demo ? undefined : (m) => pickMode(h.uid, m)} />
                   </div>
                 ))}
                 {!s.hand.length && <p className="text-sm text-mute">Je hand is leeg. Beëindig je beurt.</p>}
