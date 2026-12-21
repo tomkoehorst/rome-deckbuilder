@@ -35,6 +35,10 @@ export const RELICS: Record<string, Relic> = {
   tempelrelic: { id: "tempelrelic", name: "Zegen van de tempel", text: "Elke groep begint met toezegging 1.", fx: { pledgeAll: 1 } },
   aquaductrelic: { id: "aquaductrelic", name: "Het water van Rome", text: "De eerste kaart van elke beurt kost 1 minder.", fx: { discount: true } },
   theaterrelic: { id: "theaterrelic", name: "Applaus van het theater", text: "Applaus levert +1 extra stem op, en Stadsvolk en Achterbank staan 1 dichter bij jou.", fx: { applause: 1, lean: { twijfelaars: 1 } } },
+  havenrelic: { id: "havenrelic", name: "Kaden vol schepen", text: "Begin elke zitting met +20 denarii.", fx: { denarii: 20 } },
+  marktrelic: { id: "marktrelic", name: "Het oor van de kooplui", text: "Ridders staan 1 dichter bij jou.", fx: { lean: { ridders: 1 } } },
+  basilieksrelic: { id: "basilieksrelic", name: "Een eigen rechtszaal", text: "De onthulling van je tegenstander kost 1 stem minder.", fx: { exposeShield: 1 } },
+  badrelic: { id: "badrelic", name: "Gesprekken in het bad", text: "Oude adel en Achterbank staan 1 dichter bij jou.", fx: { lean: { adel: 1, twijfelaars: 1 } } },
   // beloningen
   voorbereid: { id: "voorbereid", name: "Wasplaatje met aantekeningen", text: "Eén kaart blijft aan het eind van je beurt in je hand.", fx: { retain: 1 } },
   bondgenoten: { id: "bondgenoten", name: "Ring van een bondgenoot", text: "Oude adel en Ridders staan 1 dichter bij jou.", fx: { lean: { adel: 1, ridders: 1 } } },

@@ -105,6 +105,15 @@ export const CARDS: Record<string, Card> = {
     zaal: { ap: 1, draw: 1 }, gangName: "Lictoren voor de deur", gang: { ap: 2, scandal: 1 } },
   praetexta: { id: "praetexta", name: "Toga praetexta", latin: "De purperen zoom van het ambt", cost: 0, rhet: null, appeal: null,
     zaal: { draw: 2 }, gangName: "Ambtelijke gunsten", gang: { sway: 2, scandal: 1 } },
+  // Kaarten van gebouwen die je op de kaart neerzet (campagne). Weg als een rivaal de plek overneemt.
+  b_haven: { id: "b_haven", name: "Schepen uit het oosten", latin: "De kaden liggen vol", cost: 0, rhet: null, appeal: "geld", plan: "patronaat",
+    zaal: { denarii: 15, draw: 1 }, gangName: "Smokkelwaar", gang: { denarii: 30, scandal: 2 } },
+  b_markt: { id: "b_markt", name: "Het marktplein", latin: "Kooplieden kennen je naam", cost: 1, rhet: "arg", appeal: "geld", plan: "patronaat",
+    zaal: { sway: 1, denarii: 10 }, gangName: "Krediet voor vrienden", gang: { sway: 3, pledge: 1, scandal: 1 } },
+  b_basiliek: { id: "b_basiliek", name: "De rechtszaal", latin: "Recht spreken onder je eigen dak", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
+    zaal: { sway: 2 }, gangName: "Getuigen kopen", gang: { sway: 4, scandal: 2 } },
+  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null, plan: "patronaat",
+    zaal: { pledge: 1, draw: 1 }, gangName: "Fluisteren in de stoom", gang: { pledge: 2, ap: 1, scandal: 1 } },
 };
 
 // Beloningskaarten: komen alleen in je stapel als je ze na een gewonnen confrontatie kiest.
