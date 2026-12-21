@@ -68,17 +68,17 @@ export function inheritDeck(old: string[], oldSkills: Record<Skill, number>, hei
 export const PLAN_IDS: Plan[] = ["schandaal", "traditie", "redenaar", "patronaat"];
 /** Kaarten van elk bouwplan. De eerste is de kern, de andere ondersteunen. */
 export const PLAN_CARDS: Record<Plan, string[]> = {
-  schandaal: ["dossier", "opruiing", "reiniging", "getuige"],
-  traditie: ["mos", "schuld", "vertrouwen", "cincinnatus"],
-  redenaar: ["crescendo", "voorbereid", "improvisatie", "tong"],
-  patronaat: ["mecenas", "uitdeling", "brood", "crassus"],
+  schandaal: ["dossier", "opruiing", "reiniging", "lastercampagne", "gelekt", "bloedvete", "amnestie", "getuige"],
+  traditie: ["mos", "schuld", "vertrouwen", "senaatsbesluit", "ereschuld", "genealogie", "princeps", "cincinnatus"],
+  redenaar: ["crescendo", "voorbereid", "improvisatie", "retorisch", "pathos", "staatsrede", "lofrede", "tong"],
+  patronaat: ["mecenas", "uitdeling", "landgoed", "gastmaal", "beschermheer", "bankier", "brood", "crassus"],
 };
-/** Relics die je als beloning kunt winnen, per plan. */
+/** Relics die je als beloning kunt winnen, per plan. De eerste werkt alleen met dat plan. */
 export const PLAN_RELICS: Record<Plan, string[]> = {
-  schandaal: ["schild", "catosegel"],
-  traditie: ["wasmasker", "bondgenoten"],
-  redenaar: ["voorbereid", "gouden"],
-  patronaat: ["kas", "aquaductrelic"],
+  schandaal: ["vuilehanden", "schild"],
+  traditie: ["ereschuld", "wasmasker"],
+  redenaar: ["ritme", "voorbereid"],
+  patronaat: ["register", "kas"],
 };
 // Per soort confrontatie trekt een plan meer
 const PLAN_THEME: Record<string, Plan[]> = {
@@ -102,17 +102,15 @@ export function rewardOffers(kind: string, deck: string[], relics: string[], r: 
   picks.push(first);
   if (planCount(deck, strongest) >= 2 && !picks.includes(strongest)) picks.push(strongest);
   for (let i = 0; picks.length < 3 && i < 40; i++) { const p = PLAN_IDS[Math.floor(r() * 4)]; if (!picks.includes(p)) picks.push(p); }
-  // Eén keer in de vier overwinningen biedt een plan een relic aan, in plaats van een tweede kaart
-  const relicAt = r() < 0.4 ? Math.floor(r() * picks.length) : -1;
-  return picks.map((plan, i): Offer => {
+  return picks.map((plan): Offer => {
+    // Twee kaarten uit de pool van acht: liefst nog niet bezit, en nooit twee keer dezelfde kern achter elkaar
     const pool = PLAN_CARDS[plan].filter((id) => !(SITUATION_CARDS.includes(id) && deck.includes(id)));
-    // Kern en één steunkaart, liefst eentje die je nog niet hebt
-    const core = pool[0];
-    const rest = pool.slice(1).sort((a, b) => Number(deck.includes(a)) - Number(deck.includes(b)) + (r() - 0.5) * 0.9);
-    const o: Offer = { plan, cards: [core, rest[0]] };
-    if (i === relicAt) {
+    const ranked = pool.map((id) => ({ id, k: Number(deck.includes(id)) * 0.7 + r() })).sort((x, y) => x.k - y.k).map((x) => x.id);
+    const o: Offer = { plan, cards: ranked.slice(0, 2) };
+    // Eén op de drie aanbiedingen heeft een relic erbij in plaats van een tweede kaart
+    if (r() < 0.33) {
       const rl = PLAN_RELICS[plan].filter((id) => !relics.includes(id));
-      if (rl.length) { o.relic = rl[Math.floor(r() * rl.length)]; o.cards = [core]; }
+      if (rl.length) { o.relic = rl[Math.floor(r() * rl.length)]; o.cards = o.cards.slice(0, 1); }
     }
     if (r() < 0.12) o.cards = o.cards.map((id) => (isUpgraded(id) || !CARDS[id + "+"] ? id : id + "+"));
     return o;

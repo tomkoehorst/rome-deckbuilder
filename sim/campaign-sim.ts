@@ -4,7 +4,7 @@ import { planCount, type Offer } from "../src/campaign/deck";
 import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
 
-const f = (l: number) => (l >= 2 ? 1 : l === 1 ? 0.65 : l === 0 ? 0 : l === -1 ? -0.65 : -1);
+const f = (l: number) => l * 0.2;
 function value(s: State) { let v = 0; for (const g of s.groups) v += g.votes * (f(g.lean) + Math.min(g.pledge, 3) * 0.08); return v - s.scandal * 20 + s.speech * 6; }
 function moves(s: State) {
   const out: any[] = [];
@@ -39,7 +39,8 @@ function rewardChoice(w: World): any {
   // De bot kiest het bouwplan waar hij al het meest in heeft zitten, en anders het plan met de beste kaarten
   const deck0 = deckOf(w);
   const score = (o: Offer) => planCount(deck0, o.plan) * 3 + o.cards.reduce((n, id) => n + worth(id), 0) + (o.relic ? 8 : 0);
-  const offer = w.reward!.offers.map((o, i) => ({ i, v: score(o) })).sort((a, b) => b.v - a.v)[0].i;
+  const forced = process.env.PLAN ? w.reward!.offers.findIndex((o) => o.plan === process.env.PLAN) : -1;
+  const offer = forced >= 0 ? forced : w.reward!.offers.map((o, i) => ({ i, v: score(o) })).sort((a, b) => b.v - a.v)[0].i;
   if (MODE === "pick") return { t: "REWARD", offer };
   const deck = [...w.deck, ...w.reward!.offers[offer].cards];
   let best = -1, bv = -1;
