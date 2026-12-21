@@ -43,9 +43,9 @@ function buildBase(w: World, e: Encounter): Built {
   const deck = deckOf(w);
   const scandal = p.infamia >= 4 ? 1 : 0;
   if (e.kind === "trial" && e.role === "demo") {
-    // Je leraar speelt de zitting, jij kijkt. Alleen de zaalkant, zonder Schandaal.
+    // Je leraar speelt de zitting, jij kijkt. Hij laat ook één keer risico (Schandaal) en herstel (Reinigingsoffer) zien.
     const s = trialSetup();
-    s.deck = [...s.deck.filter((id) => id !== "reiniging")];
+    s.deck = [...s.deck, "dossier"];  // een kaart met een wandelgangkant om het risico te laten zien
     return { setup: s, hints: false, demo: true };
   }
   if (e.kind === "trial" && e.role === "tutorial") {

@@ -393,6 +393,11 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
   const narrating = !!s.foeTurn && s.foeTurn.round !== shown;
   // Demo: je leraar speelt, jij kijkt. Elke klik is één zet, met uitleg.
   const [why, setWhy] = useState<string | null>(null);
+  const coachAuto = () => {
+    // Speel de hele zitting automatisch uit (voor wie het al kent)
+    let st = s;
+    for (let i = 0; i < 60 && st.phase === "play"; i++) { const m = coachMove(st); const act: Action = m ? m.action : { type: "END_TURN" }; dispatch(act); st = reduce(st, act); }
+  };
   const coachStep = () => {
     const m = coachMove(s);
     if (m) { setWhy(m.why); dispatch(m.action); } else { setWhy(coachEndWhy(s)); dispatch({ type: "END_TURN" }); }
@@ -493,7 +498,10 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
                 <div className="mt-3 rounded-2xl bg-butter p-3">
                   <div className="text-xs font-bold uppercase tracking-wide text-mute">Je leraar speelt, jij kijkt</div>
                   <p className="mt-1 text-sm">{why ?? "Quintus Mucius Scaevola neemt je mee de zitting in. Hij speelt zijn kaarten één voor één en legt uit wat hij doet. Klik op 'Volgende zet'."}</p>
-                  <button className="btn mt-2" autoFocus disabled={narrating} onClick={coachStep}>Volgende zet</button>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button className="btn" autoFocus disabled={narrating} onClick={coachStep}>Volgende zet</button>
+                    <button className="btn-ghost" disabled={narrating} onClick={coachAuto}>Speel automatisch uit</button>
+                  </div>
                 </div>
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
