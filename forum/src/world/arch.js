@@ -5,6 +5,7 @@
 //  - Korinthisch: zuil 10 D, kelkkapiteel met twee kransen acanthusbladeren, helices en holle abacus
 
 import * as THREE from 'three/webgpu';
+import { scanKeyFor } from './scans.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { T, boxM, boxB, lathe, profileExtrude, slab } from './builder.js';
 import { clothGeo, skinGeo, horseGeo, riderGeo } from './figures.js';
@@ -14,6 +15,7 @@ function cached(key, fn) {
   if (!protoCache.has(key)) {
     const geo = fn();
     geo.computeBoundingSphere();
+    const sk = scanKeyFor(key); if (sk) geo.userData.scanKey = sk; // later vervangen door een echte scan (scans.js)
     protoCache.set(key, { key, geo });
   }
   return protoCache.get(key);
