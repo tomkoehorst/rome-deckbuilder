@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Curia3D from "./Curia3D";
 import { FoeTurn, type Beat } from "./FoeTurn";
+import { useMuziek } from "../audio/MuziekKnop";
+import { slot, spanning } from "../audio/muziek";
+import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
   canPlay, effectText, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
@@ -78,7 +81,7 @@ function threatOn(s: State, id: GroupId): number {
   return n;
 }
 
-function GroupCard({ s, g, sel, onPick }: { s: State; g: Group; sel: Card | null; selMode: "zaal" | "gang" | null; onPick?: () => void }) {
+function GroupCard({ s, g, sel, onPick, fx }: { s: State; g: Group; sel: Card | null; selMode: "zaal" | "gang" | null; onPick?: () => void; fx?: GroupFx }) {
   const threat = s.phase === "play" ? threatOn(s, g.id) : 0;
   const match = sel && sel.appeal && g.interest === sel.appeal;
   const side = g.lean > 0 ? "Voor" : g.lean < 0 ? "Tegen" : "Onbeslist";
@@ -105,14 +108,21 @@ function GroupCard({ s, g, sel, onPick }: { s: State; g: Group; sel: Card | null
     </>
   );
   const base = "rounded-2xl border p-3 text-left transition";
-  if (onPick) {
-    return (
-      <button onClick={onPick} className={`${base} border-ink bg-panel shadow-lift outline outline-2 outline-ink hover:-translate-y-0.5 ${match ? "ring-4 ring-sage" : ""}`}>
-        {Body}
-      </button>
-    );
-  }
-  return <div className={`${base} border-line bg-panel shadow-soft`}>{Body}</div>;
+  // Effect van de laatste zet op deze groep: oplichten, schudden, een zwevend getal
+  const fxCls = fx ? (fx.d > 0 ? "fx-up" : fx.d < 0 ? "fx-down" : fx.absorbed ? "fx-shield" : "") : "";
+  const card = onPick ? (
+    <button onClick={onPick} className={`${base} w-full border-ink bg-panel shadow-lift outline outline-2 outline-ink hover:-translate-y-0.5 ${match ? "ring-4 ring-sage" : ""}`}>
+      {Body}
+    </button>
+  ) : <div className={`${base} border-line bg-panel shadow-soft`}>{Body}</div>;
+  return (
+    <div key={fx?.key ?? 0} data-group={g.id} className={`relative rounded-2xl ${fxCls}`}>
+      {card}
+      {fx && fx.d !== 0 && <span className={`fx-num ${fx.d > 0 ? "text-up" : "text-down"}`}>{fx.d > 0 ? `+${fx.d}` : fx.d}</span>}
+      {fx && fx.match && fx.d > 0 && <span className="fx-badge rounded-full bg-butter px-2 py-0.5 text-xs font-extrabold shadow-soft outline outline-1 outline-ink">Raak! Dubbel</span>}
+      {fx && fx.absorbed && fx.d === 0 && <span className="fx-badge rounded-full bg-powder px-2 py-0.5 text-xs font-extrabold shadow-soft">Toezegging</span>}
+    </div>
+  );
 }
 
 function CardFace({ c, s, selected, onPick, disabledAll }: {
@@ -228,7 +238,7 @@ function CatoPanel({ s, pickIntent }: { s: State; pickIntent?: (i: number) => vo
             </>
           );
           return (
-            <li key={i}>
+            <li key={i} data-intent={i}>
               {pickIntent && !it.cancelled && it.kind !== "expose" ? (
                 <button onClick={() => pickIntent(i)} className="w-full rounded-xl bg-coral p-2 text-left outline outline-2 outline-ink hover:-translate-y-0.5 transition">{inner}<div className="text-xs font-bold">Klik om te verijdelen</div></button>
               ) : (
@@ -364,6 +374,28 @@ export function Session({ s, dispatch, hints, end, title }: {
     if (narrating) stage.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }, [narrating]);
   const doneNarrating = () => { setShown(s.foeTurn?.round ?? 0); setBeat(null); };
+  const fx = useFx(s, narrating);
+  // De stemming als telling (niet opnieuw bij een opgeslagen spel dat al klaar is)
+  const [revealed, setRevealed] = useState(() => s.phase === "end");
+  useEffect(() => { if (s.phase !== "end") setRevealed(false); }, [s.phase]);
+  const revealing = s.phase === "end" && !narrating && !revealed;
+  // Muziek: de zaal (of het Forum bij een proces), de telling, en daarna een zege- of klaaglied
+  useMuziek(revealing ? "stemming" : s.phase === "end" ? null : s.sc.venue === "forum" ? "proces" : "senaat");
+  useEffect(() => {
+    const t = s.rounds > 1 ? (s.round - 1) / (s.rounds - 1) : 1;
+    spanning(s.phase === "prep" ? 0 : Math.min(1, t * 0.75 + s.scandal * 0.08));
+  }, [s.phase, s.round, s.rounds, s.scandal]);
+  const onthul = () => { setRevealed(true); if (s.result) slot(s.result.won); };
+  // Nieuw getrokken kaarten worden gedeeld; onthoud welke al op tafel lagen
+  const dealt = React.useRef(new Set<number>());
+  const dealIdx = new Map<number, number>();
+  { let k = 0; for (const h of s.hand) if (!dealt.current.has(h.uid)) dealIdx.set(h.uid, k++); }
+  useEffect(() => { if (!narrating) for (const h of s.hand) dealt.current.add(h.uid); }, [s.hand, narrating]);
+  const fly = (uid: number, mode: "zaal" | "gang", to: Element | null) => {
+    const c = CARDS[s.hand.find((h) => h.uid === uid)?.id ?? ""];
+    if (c) flyCard(document.querySelector(`[data-uid="${uid}"]`), to, mode === "zaal" ? c.name : c.gangName, mode);
+  };
+  const visible = (sel: string) => Array.from(document.querySelectorAll(sel)).find((e) => (e as HTMLElement).offsetParent !== null) ?? null;
 
   const selCard = useMemo(() => (sel ? CARDS[s.hand.find((c) => c.uid === sel.uid)?.id ?? ""] ?? null : null), [sel, s.hand]);
   const need = selCard && sel ? needsTarget(selCard, sel.mode) : null;
@@ -373,11 +405,11 @@ export function Session({ s, dispatch, hints, end, title }: {
   const pickMode = (uid: number, mode: "zaal" | "gang") => {
     const c = CARDS[s.hand.find((h) => h.uid === uid)!.id];
     if (sel && sel.uid === uid && sel.mode === mode) { setSel(null); return; }
-    if (!needsTarget(c, mode)) { dispatch({ type: "PLAY", uid, mode }); setSel(null); return; }
+    if (!needsTarget(c, mode)) { if (!canPlay(s, c, mode)) fly(uid, mode, stage.current); dispatch({ type: "PLAY", uid, mode }); setSel(null); return; }
     setSel({ uid, mode });
   };
-  const pickGroup = (id: GroupId) => { if (!sel) return; dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, target: id }); setSel(null); };
-  const pickIntent = (i: number) => { if (!sel) return; dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, intent: i }); setSel(null); };
+  const pickGroup = (id: GroupId) => { if (!sel) return; fly(sel.uid, sel.mode, document.querySelector(`[data-group="${id}"]`)); dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, target: id }); setSel(null); };
+  const pickIntent = (i: number) => { if (!sel) return; fly(sel.uid, sel.mode, visible(`[data-intent="${i}"]`)); dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, intent: i }); setSel(null); };
 
   const prompt = !tip && sel && selCard
     ? need === "group" ? `Kies een groep voor "${sel.mode === "zaal" ? selCard.name : selCard.gangName}". Esc om te annuleren.`
@@ -396,7 +428,9 @@ export function Session({ s, dispatch, hints, end, title }: {
 
       <div ref={stage} className="mt-4 scroll-mt-2">
         <Curia3D s={s} pickable={need === "group" && !narrating} onPick={(id) => pickGroup(id)} beat={narrating ? beat : null} narrated>
-          {narrating ? <FoeTurn key={s.foeTurn!.round} s={s} onBeat={setBeat} onDone={doneNarrating} /> : null}
+          {narrating ? <FoeTurn key={s.foeTurn!.round} s={s} onBeat={setBeat} onDone={doneNarrating} />
+            : revealing ? <VoteReveal s={s} onDone={onthul} />
+            : fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}
         </Curia3D>
       </div>
       <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} /></div>
@@ -409,7 +443,8 @@ export function Session({ s, dispatch, hints, end, title }: {
       )}
 
       {s.phase === "prep" && <div className="mt-4"><Prep s={s} dispatch={dispatch} /></div>}
-      {s.phase === "end" && <div className="mt-4"><EndPanel s={s}>{end}</EndPanel></div>}
+      <ScandalEdge scandal={s.phase === "play" ? s.scandal : 0} flash={fx.flash} />
+      {s.phase === "end" && revealed && <div className="mt-4"><EndPanel s={s}>{end}</EndPanel></div>}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_300px]">
         <div className="grid gap-4">
@@ -418,7 +453,7 @@ export function Session({ s, dispatch, hints, end, title }: {
             {prompt && <p className="mb-2 rounded-xl bg-butter px-3 py-2 text-sm font-bold" role="status">{prompt}</p>}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {s.groups.map((g) => (
-                <GroupCard key={g.id} s={s} g={g} sel={sel?.mode === "zaal" ? selCard : null} selMode={sel?.mode ?? null}
+                <GroupCard key={g.id} s={s} g={g} fx={fx.groups[g.id]} sel={sel?.mode === "zaal" ? selCard : null} selMode={sel?.mode ?? null}
                   onPick={need === "group" ? () => pickGroup(g.id) : undefined} />
               ))}
             </div>
@@ -431,14 +466,16 @@ export function Session({ s, dispatch, hints, end, title }: {
                 <div className="flex gap-2 text-sm text-mute">
                   <span>Trekstapel {s.draw.length}</span>·<span>Aflegstapel {s.discard.length}</span>
                 </div>
-                <button className="btn" onClick={() => { setSel(null); dispatch({ type: "END_TURN" }); }}>
+                <button className={`btn ${s.round === s.rounds ? "fx-last bg-down" : ""}`} onClick={() => { setSel(null); dispatch({ type: "END_TURN" }); }}>
                   {s.round === s.rounds ? "Laat stemmen" : "Beurt beëindigen"}
                 </button>
               </div>
               <div className="mt-3 flex gap-3 overflow-x-auto pb-3 pt-2 sm:grid sm:grid-cols-3 sm:overflow-visible md:grid-cols-5">
                 {s.hand.map((h) => (
-                  <CardFace key={h.uid} c={CARDS[h.id]} s={s} selected={sel?.uid === h.uid ? sel.mode : null}
-                    onPick={(m) => pickMode(h.uid, m)} />
+                  <div key={h.uid} data-uid={h.uid} className={`grid shrink-0 sm:shrink ${dealIdx.has(h.uid) && !narrating ? "fx-deal" : ""}`} style={{ animationDelay: `${(dealIdx.get(h.uid) ?? 0) * 90}ms` }}>
+                    <CardFace c={CARDS[h.id]} s={s} selected={sel?.uid === h.uid ? sel.mode : null}
+                      onPick={(m) => pickMode(h.uid, m)} />
+                  </div>
                 ))}
                 {!s.hand.length && <p className="text-sm text-mute">Je hand is leeg. Beëindig je beurt.</p>}
               </div>
