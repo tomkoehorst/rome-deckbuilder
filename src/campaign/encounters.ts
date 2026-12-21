@@ -1,7 +1,7 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
-import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, friendIds, enemyIds, type Encounter, type World } from "./world";
+import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, friendIds, enemyIds, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
@@ -73,7 +73,7 @@ function buildBase(w: World, e: Encounter): Built {
       yes: ps?.yes ?? "Voor", no: ps?.no ?? "Tegen", winText: ps ? `Jouw kant wint: ${name}` : `${name} is aangenomen`, loseText: ps ? `Jouw kant verliest: ${name}` : `${name} is verworpen`, venue: "curia",
       winNote: "De zaal is gevolgd. Je naam groeit in de senaat.", loseNote: "De zaal koos tegen je. Op de kaart ga je verder, met een nederlaag op je naam.",
     };
-    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: true }, hints: false };
+    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: true, relics: relicsOf(w) }, hints: false };
   }
   if (e.kind === "trial") {
     const groups = TRIAL.groups.map((g) => ({ ...g, lean: 0 }));
@@ -98,7 +98,7 @@ function buildBase(w: World, e: Encounter): Built {
         yes: "Vrijspraak", no: "Schuldig", winText: "Je bent vrijgesproken", loseText: "Je bent veroordeeld",
         winNote: "Je naam is gezuiverd, voorlopig.", loseNote: "Een veroordeling kost je faam en geld. Je loopbaan wankelt." };
     }
-    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false }, hints: false };
+    return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false, relics: relicsOf(w) }, hints: false };
   }
   if (e.kind === "battle") throw new Error("Een veldslag is geen zitting");
   // verkiezing
@@ -137,7 +137,7 @@ function buildBase(w: World, e: Encounter): Built {
     yes: "Voor jou", no: `Voor ${foe.short}`, winText: `Je bent gekozen tot ${OFFICE_LABEL[e.office]}`, loseText: `${foe.short} wint de verkiezing`, venue: "forum",
     winNote: "Het volk heeft gesproken. Je ambt begint volgend jaar.", loseNote: "Over een jaar mag je het opnieuw proberen.",
   };
-  return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false }, hints: false };
+  return { setup: { scenario: sc, deck, denarii: Math.max(0, p.denarii), scandal, lean: {}, prep: false, relics: relicsOf(w) }, hints: false };
 }
 
 export const PREP = PREP_POOL;
