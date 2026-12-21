@@ -158,6 +158,7 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
         <div className="mt-1 text-[11px] font-bold uppercase tracking-wide text-mute">In de zaal</div>
         <div className="text-sm">{effectText(c, "zaal")}</div>
         {c.plan && s && <div className="mt-1 text-xs font-bold" style={{ color: PLAN_INFO[c.plan].color }}>{s.deck.filter((d) => CARDS[d]?.plan === c.plan).length} kaarten {PLAN_INFO[c.plan].name} in je stapel</div>}
+        {c.gang.scandal ? <div className="mt-1 text-xs text-mute">In de zaal: geen Schandaal.</div> : null}
         {c.keywords?.map((k) => <div key={k} className="mt-1 text-xs font-bold text-mute">{KEYWORD_TEXT[k]}</div>)}
       </>
     ) : (
@@ -165,6 +166,7 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
         <div className="text-[11px] font-bold uppercase tracking-wide text-mute">In de wandelgang</div>
         <div className="text-sm font-bold">{c.gangName}</div>
         <div className="text-sm">{effectText(c, "gang")}</div>
+        {c.gang.scandal ? <div className="mt-1 inline-block rounded-full bg-coral px-2 py-0.5 text-xs font-extrabold text-white">+{c.gang.scandal} Schandaal bij spelen</div> : null}
       </>
     );
     if (!onPick) return <div className={cls}>{inner}</div>;

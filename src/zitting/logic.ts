@@ -195,6 +195,14 @@ Object.assign(CARDS, {
     zaal: { sway: 5 }, gangName: "Een dreigement", gang: { sway: 7, scandal: 2 } },
 } satisfies Record<string, Card>);
 
+// Tactiekkaarten voor de krijgsraad: de oude veldslagkeuzes (frontaal of flank) als kaarten.
+Object.assign(CARDS, {
+  aanval: { id: "aanval", name: "Frontale aanval", latin: "Impetus", cost: 2, rhet: "arg", appeal: "veiligheid",
+    zaal: { swayAppeal: 2 }, gangName: "Buit en plundering beloven", gang: { swayAppeal: 3, scandal: 2 } },
+  flank: { id: "flank", name: "Flankbeweging", latin: "Krijgsdienst telt dubbel", cost: 1, rhet: "arg", appeal: "veiligheid",
+    zaal: { sway: 3 }, gangName: "Een gewaagde omtrekkende beweging", gang: { sway: 5, scandal: 1 } },
+} satisfies Record<string, Card>);
+
 // ---------- verbeterde kaarten ----------
 // Een verbeterde kaart heeft hetzelfde id met een "+" erachter. De zaalkant wordt sterker,
 // de wandelgang blijft hetzelfde.

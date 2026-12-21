@@ -89,7 +89,7 @@ function cReduce(s: Saved, a: Act): Saved {
 }
 
 // ---------- beloning na een overwinning ----------
-function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
+export function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
   const rw = w.reward!;
   const [offer, setOffer] = useState<number | null>(null);
   const [op, setOp] = useState<"upgrade" | "remove" | null>(null);
