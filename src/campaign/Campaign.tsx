@@ -226,7 +226,7 @@ function mapState(w: World, mode: MapMode): MapState {
     ...w.estates.map((e) => ({ id: `villa:${e}`, kind: "villa" as const, prov: e })),
     ...w.buildings.map((b) => ({ id: `${b.kind}:${b.prov}:${b.owner}`, kind: b.kind, prov: b.prov, color: b.owner === "player" ? undefined : FCOL[charDef(b.owner).faction] })),
   ];
-  return { provs, selected: w.selected, markers, mode, sites, patron: w.patron };
+  return { provs, selected: w.selected, markers, mode, sites, patron: w.patron, hideRome: inProloog(w) && w.chapter! < 6 };
 }
 
 // ---------- munt-portret ----------
@@ -1046,7 +1046,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
         <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-2">
           <div className="pointer-events-auto flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-2xl bg-panel/95 p-1 shadow-lift backdrop-blur sm:gap-1 sm:p-1.5">
             <div className="shrink-0 px-1.5 leading-tight sm:px-2">
-              <div className="font-display text-lg font-bold">{inProloog(w) ? w.home?.town : `${w.year} v.Chr.`}</div>
+              <div className="font-display text-lg font-bold">{inProloog(w) ? (p.loc === w.home?.prov ? w.home?.town : p.loc === "latium" ? "Rome" : provDef(p.loc).city?.name ?? provDef(p.loc).name) : `${w.year} v.Chr.`}</div>
               <div className="text-[11px] font-bold text-mute">{inProloog(w) ? `Stap ${w.chapter} van 6 · nobody` : `Jaar ${Math.min(w.turn, TURNS)} van ${TURNS} · ${ageOf(p.born, w.year)} jaar`}</div>
             </div>
             <Stat label="Ambt" value={p.office ? OFFICE_LABEL[p.office] : "Burger"} />
