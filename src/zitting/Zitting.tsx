@@ -1,3 +1,4 @@
+import { RELICS } from "./relics";
 import React, { useEffect, useMemo, useState } from "react";
 import Curia3D from "./Curia3D";
 import { FoeTurn, type Beat } from "./FoeTurn";
@@ -6,7 +7,7 @@ import { slot, spanning } from "../audio/muziek";
 import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
-  canPlay, effectText, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
+  canPlay, costOf, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
   type Card, type Group, type GroupId, type Interest, type State,
 } from "./logic";
 
@@ -139,8 +140,9 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
     const inner = m === "zaal" ? (
       <>
         <div className="flex items-start justify-between gap-1">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-sm font-extrabold text-bg">{c.cost}</span>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-sm font-extrabold text-bg">{s ? costOf(s, c) : c.cost}</span>
           <div className="flex flex-wrap justify-end gap-1">
+            {c.plan && <span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ background: PLAN_INFO[c.plan].color }}>{PLAN_INFO[c.plan].name}</span>}
             {c.rhet && <Tag>{RHET_LABEL[c.rhet]}</Tag>}
             {c.appeal && <Tag tone={INTEREST_TONE[c.appeal]}>{INTEREST_LABEL[c.appeal]}</Tag>}
           </div>
@@ -149,6 +151,7 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
         {c.latin && <div className="text-xs italic text-mute">{c.latin}</div>}
         <div className="mt-1 text-[11px] font-bold uppercase tracking-wide text-mute">In de zaal</div>
         <div className="text-sm">{effectText(c, "zaal")}</div>
+        {c.keywords?.map((k) => <div key={k} className="mt-1 text-xs font-bold text-mute">{KEYWORD_TEXT[k]}</div>)}
       </>
     ) : (
       <>
@@ -433,7 +436,7 @@ export function Session({ s, dispatch, hints, end, title }: {
             : fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}
         </Curia3D>
       </div>
-      <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} /></div>
+      <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} />{s.relics.length > 0 && <p className="mt-3 flex flex-wrap gap-1 text-xs" aria-label="Relics">{s.relics.map((r) => <span key={r} title={RELICS[r]?.text} className="rounded-full bg-butter px-2 py-0.5 font-bold">{relicName(r)}</span>)}</p>}</div>
 
       {tip && (
         <div className="sticky top-2 z-10 mt-4 flex gap-3 rounded-2xl border-2 border-ink bg-butter p-3 shadow-lift" role="status">

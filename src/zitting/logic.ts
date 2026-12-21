@@ -1,5 +1,7 @@
 // De Zitting: een senaatsstrijd als bord met senatorgroepen, een klok en kaarten met twee gebruikswijzen.
 
+import { relicFx, RELICS } from "./relics";
+
 export type Interest = "traditie" | "geld" | "veiligheid" | "eer";
 export type Rhet = "ex" | "arg" | "per";
 export type GroupId = string;
@@ -35,11 +37,29 @@ export type Effect = {
   ap?: number;
   denarii?: number;     // + krijgen, - kosten
   scandal?: number;
+  scandalDown?: number;       // haal Schandaal weg (niet onder nul)
+  swayPerScandal?: number;    // extra verschuiving per punt Schandaal dat je nu hebt
+  swayPerPlayed?: number;     // extra verschuiving per kaart die je al deze beurt speelde (max. 4)
+  swayPerDenarii?: number;    // extra verschuiving per 30 denarii die je bezit (max. 4)
+  cashPledge?: number;        // wissel de toezegging op de doelgroep in: per toezegging extra verschuiving
+  swayAll?: number;           // verschuif alle groepen
+  pledgeLeaning?: number;     // toezegging bij elke groep die al naar jou overhelt
 };
+/** Bouwplannen: waar je stapel naartoe groeit. */
+export type Plan = "schandaal" | "traditie" | "redenaar" | "patronaat";
+export const PLAN_INFO: Record<Plan, { name: string; latin: string; what: string; color: string }> = {
+  schandaal: { name: "Wandelgang", latin: "Ambitus", what: "Je speelt kaarten in de wandelgang en leeft op de rand van het schandaal. Elk punt Schandaal maakt je kaarten sterker, tot het je opbreekt.", color: "#D9826A" },
+  traditie: { name: "Mos maiorum", latin: "Auctoritas", what: "Je verzamelt toezeggingen en wisselt ze op het juiste moment in. Traag, maar de tegenstander raakt je moeilijk.", color: "#8E7CC3" },
+  redenaar: { name: "Redenaar", latin: "Eloquentia", what: "Je bouwt ketens: veel kaarten in één beurt, openingen en sloten die applaus oogsten.", color: "#5E9C8F" },
+  patronaat: { name: "Patronaat", latin: "Clientela", what: "Je zet je denarii om in stemmen. Hoe rijker je binnenkomt, hoe harder je kaarten slaan.", color: "#D4A537" },
+};
+/** Sleutelwoorden: Eenmalig = na het spelen weg voor de rest van deze zitting. Behoud = blijft in je hand als je je beurt eindigt. */
+export type Keyword = "eenmalig" | "behoud";
 export type Card = {
   id: string; name: string; latin?: string; cost: number;
   rhet: Rhet | null; appeal: Interest | null;
   zaal: Effect; gang: Effect; gangName: string;
+  plan?: Plan; keywords?: Keyword[];
 };
 
 export const CARDS: Record<string, Card> = {
@@ -86,19 +106,13 @@ export const CARDS: Record<string, Card> = {
   praetexta: { id: "praetexta", name: "Toga praetexta", latin: "De purperen zoom van het ambt", cost: 0, rhet: null, appeal: null,
     zaal: { draw: 2 }, gangName: "Ambtelijke gunsten", gang: { sway: 2, scandal: 1 } },
   // Kaarten van gebouwen die je op de kaart neerzet (campagne). Weg als een rivaal de plek overneemt.
-  b_tempel: { id: "b_tempel", name: "Gunst van de goden", latin: "Je tempel staat in de stad", cost: 1, rhet: "per", appeal: "traditie",
-    zaal: { sway: 2 }, gangName: "Een gelofte in het openbaar", gang: { pledge: 2, scandal: 1 } },
-  b_aquaduct: { id: "b_aquaduct", name: "Water voor het volk", latin: "Elke fontein draagt je naam", cost: 1, rhet: "arg", appeal: "veiligheid",
-    zaal: { sway: 1, draw: 1 }, gangName: "Fonteinen gratis", gang: { swayAppeal: 1, denarii: -10, scandal: 1 } },
-  b_theater: { id: "b_theater", name: "Spelen voor het volk", latin: "Het theater is vol", cost: 1, rhet: "per", appeal: "eer",
-    zaal: { swayAppeal: 1 }, gangName: "Vrijkaarten uitdelen", gang: { swayAppeal: 2, denarii: -15, scandal: 1 } },
-  b_haven: { id: "b_haven", name: "Schepen uit het oosten", latin: "De kaden liggen vol", cost: 0, rhet: null, appeal: "geld",
+  b_haven: { id: "b_haven", name: "Schepen uit het oosten", latin: "De kaden liggen vol", cost: 0, rhet: null, appeal: "geld", plan: "patronaat",
     zaal: { denarii: 15, draw: 1 }, gangName: "Smokkelwaar", gang: { denarii: 30, scandal: 2 } },
-  b_markt: { id: "b_markt", name: "Het marktplein", latin: "Kooplieden kennen je naam", cost: 1, rhet: "arg", appeal: "geld",
+  b_markt: { id: "b_markt", name: "Het marktplein", latin: "Kooplieden kennen je naam", cost: 1, rhet: "arg", appeal: "geld", plan: "patronaat",
     zaal: { sway: 1, denarii: 10 }, gangName: "Krediet voor vrienden", gang: { sway: 3, pledge: 1, scandal: 1 } },
-  b_basiliek: { id: "b_basiliek", name: "De rechtszaal", latin: "Recht spreken onder je eigen dak", cost: 1, rhet: "arg", appeal: "traditie",
+  b_basiliek: { id: "b_basiliek", name: "De rechtszaal", latin: "Recht spreken onder je eigen dak", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
     zaal: { sway: 2 }, gangName: "Getuigen kopen", gang: { sway: 4, scandal: 2 } },
-  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null,
+  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null, plan: "patronaat",
     zaal: { pledge: 1, draw: 1 }, gangName: "Fluisteren in de stoom", gang: { pledge: 2, ap: 1, scandal: 1 } },
 };
 
@@ -116,6 +130,39 @@ Object.assign(CARDS, {
     zaal: { draw: 1 }, gangName: "Een gehuurde claque", gang: { sway: 1, scandal: 1 } },
 } satisfies Record<string, Card>);
 
+// Kaarten van de bouwplannen: ze komen alleen via beloningen en relics in je stapel.
+Object.assign(CARDS, {
+  // Wandelgang
+  dossier: { id: "dossier", name: "Het dossier", latin: "Wat hij liever verzwijgt", cost: 1, rhet: "arg", appeal: null, plan: "schandaal",
+    zaal: { sway: 1, draw: 1 }, gangName: "Compromat", gang: { sway: 1, swayPerScandal: 1, scandal: 1 } },
+  opruiing: { id: "opruiing", name: "Opruiing", latin: "De straat luistert", cost: 2, rhet: null, appeal: null, plan: "schandaal",
+    zaal: { sway: 2 }, gangName: "De straat opzetten", gang: { swayAll: 1, scandal: 2 } },
+  reiniging: { id: "reiniging", name: "Een reinigingsoffer", latin: "Lustratio", cost: 1, rhet: null, appeal: null, plan: "schandaal",
+    zaal: { scandalDown: 2, draw: 1 }, gangName: "Een dankbare vriend", gang: { sway: 2, scandal: 1 } },
+  // Mos maiorum
+  mos: { id: "mos", name: "Mos maiorum", latin: "De zeden van de voorouders", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
+    zaal: { pledge: 2 }, gangName: "Een stille afspraak", gang: { pledge: 3, scandal: 1 } },
+  schuld: { id: "schuld", name: "Een oude schuld", latin: "Gratia referenda", cost: 1, rhet: null, appeal: null, plan: "traditie",
+    zaal: { cashPledge: 2 }, gangName: "Schuld innen met rente", gang: { cashPledge: 3, scandal: 1 } },
+  vertrouwen: { id: "vertrouwen", name: "Het vertrouwen van de adel", latin: "Fides", cost: 2, rhet: null, appeal: "traditie", plan: "traditie",
+    zaal: { pledgeLeaning: 1, draw: 1 }, gangName: "Een gezamenlijke verklaring", gang: { pledgeLeaning: 2, scandal: 1 } },
+  // Redenaar
+  crescendo: { id: "crescendo", name: "Crescendo", latin: "Steeds luider", cost: 1, rhet: null, appeal: null, plan: "redenaar",
+    zaal: { swayPerPlayed: 1 }, gangName: "Een verborgen claque", gang: { sway: 2, scandal: 1 } },
+  improvisatie: { id: "improvisatie", name: "Improvisatie", latin: "Ex tempore", cost: 0, rhet: "ex", appeal: null, plan: "redenaar", keywords: ["eenmalig"],
+    zaal: { draw: 2, ap: 1 }, gangName: "Een toegestoken briefje", gang: { draw: 2, ap: 2, scandal: 1 } },
+  voorbereid: { id: "voorbereid", name: "Voorbereide opening", latin: "Exordium meditatum", cost: 1, rhet: "ex", appeal: null, plan: "redenaar", keywords: ["behoud"],
+    zaal: { sway: 1, draw: 1 }, gangName: "Een gehuurde claque", gang: { sway: 2, scandal: 1 } },
+  // Patronaat
+  mecenas: { id: "mecenas", name: "Mecenaat", latin: "Wie betaalt, bepaalt", cost: 1, rhet: "arg", appeal: "geld", plan: "patronaat",
+    zaal: { sway: 1, swayPerDenarii: 1 }, gangName: "Schenking in het geheim", gang: { sway: 3, swayPerDenarii: 1, denarii: -20, scandal: 1 } },
+  uitdeling: { id: "uitdeling", name: "Uitdeling aan de cliënten", latin: "Sportula", cost: 1, rhet: null, appeal: "geld", plan: "patronaat",
+    zaal: { denarii: -20, pledge: 2 }, gangName: "Een zak zilver in het donker", gang: { denarii: -30, pledge: 3, scandal: 1 } },
+  // Neutraal en krachtig
+  ultimatum: { id: "ultimatum", name: "Ultimatum", latin: "Nu of nooit", cost: 2, rhet: "per", appeal: null, keywords: ["eenmalig"],
+    zaal: { sway: 5 }, gangName: "Een dreigement", gang: { sway: 7, scandal: 2 } },
+} satisfies Record<string, Card>);
+
 // ---------- verbeterde kaarten ----------
 // Een verbeterde kaart heeft hetzelfde id met een "+" erachter. De zaalkant wordt sterker,
 // de wandelgang blijft hetzelfde.
@@ -124,6 +171,10 @@ export function upgradeCard(c: Card): Card {
   const z: Effect = { ...c.zaal };
   let cost = c.cost;
   if (z.cancel) z.draw = (z.draw ?? 0) + 1;
+  else if (z.cashPledge) z.cashPledge += 1;
+  else if (z.swayPerPlayed || z.swayPerScandal || z.swayPerDenarii) z.sway = (z.sway ?? 0) + 1;
+  else if (z.scandalDown) z.scandalDown += 1;
+  else if (z.pledgeLeaning) cost = Math.max(0, cost - 1);
   else if (z.swayAppeal) cost = Math.max(0, cost - 1);
   else if (z.sway) z.sway += 1;
   else if (z.pledge) z.pledge += 1;
@@ -175,7 +226,7 @@ export const TRIAL: Scenario = {
   yes: "Vrijspraak", no: "Schuldig", winText: "Publius is vrijgesproken", loseText: "Publius is veroordeeld", venue: "forum",
 };
 
-export type Setup = { scenario: Scenario; deck: string[]; denarii: number; scandal: number; lean: Record<string, number>; prep: boolean };
+export type Setup = { scenario: Scenario; deck: string[]; denarii: number; scandal: number; lean: Record<string, number>; prep: boolean; relics?: string[] };
 
 export type CardInst = { uid: number; id: string };
 export type Phase = "prep" | "play" | "end";
@@ -192,7 +243,9 @@ export type State = {
   v: 2; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
   round: number; rounds: number;
   groups: Group[];
-  draw: CardInst[]; hand: CardInst[]; discard: CardInst[]; nextUid: number;
+  relics: string[];
+  draw: CardInst[]; hand: CardInst[]; discard: CardInst[]; exhausted: CardInst[]; nextUid: number;
+  played: number;           // kaarten die je deze beurt al speelde
   ap: number; apNext: number; denarii: number; scandal: number;
   speech: number;           // 0 = niets, 1 = geopend, 2 = beargumenteerd
   targeted: GroupId[];      // groepen die je deze beurt in de zaal toesprak
@@ -236,11 +289,19 @@ export function newGame(seed: number, setup: Setup = DEFAULT_SETUP): State {
   const s: State = {
     v: 2, sc, deck: [...setup.deck], phase: "prep", seed, rng: seed >>> 0, round: 1, rounds: sc.rounds,
     groups: sc.groups.map((g) => ({ ...g, lean: clamp(g.lean + (setup.lean[g.id] ?? 0)) })),
-    draw: [], hand: [], discard: [], nextUid: 1,
+    relics: [...(setup.relics ?? [])],
+    draw: [], hand: [], discard: [], exhausted: [], nextUid: 1, played: 0,
     ap: AP, apNext: AP, denarii: setup.denarii, scandal: setup.scandal, speech: 0, targeted: [],
     intents: [], prepOffer: [], prepPicked: [],
     log: [{ text: sc.intro, tone: "note" }],
   };
+  // Relics die bij het begin werken
+  const rf = relicFx(s.relics);
+  s.denarii += rf.denarii; s.scandal = Math.max(0, s.scandal + rf.scandalStart);
+  for (const g of s.groups) {
+    if (rf.lean[g.id]) g.lean = clamp(g.lean + rf.lean[g.id]);
+    g.pledge += rf.pledgeAll;
+  }
   if (setup.prep) s.prepOffer = shuffle(s, PREP_POOL.filter((id) => !setup.deck.some((d) => d.replace(/\+$/, "") === id))).slice(0, 4);
   // Heb je alle voorbereidingskaarten al in je stapel, dan begint de zitting meteen
   if (!setup.prep || !s.prepOffer.length) begin(s);
@@ -312,20 +373,25 @@ function shift(s: State, id: GroupId, amount: number, by: string): FoeHit {
 }
 
 function startRound(s: State) {
-  s.ap = s.apNext; s.apNext = AP; s.speech = 0; s.targeted = [];
-  drawCards(s, HAND);
+  const rf = relicFx(s.relics);
+  s.ap = s.apNext + (s.round === 1 ? rf.ap : 0) + rf.apEvery; s.apNext = AP; s.speech = 0; s.targeted = []; s.played = 0;
+  drawCards(s, HAND + rf.hand - s.hand.length);
   planIntents(s);
 }
 
 export function needsTarget(c: Card, mode: "zaal" | "gang"): "group" | "intent" | null {
   const e = mode === "zaal" ? c.zaal : c.gang;
   if (e.cancel) return "intent";
-  if (e.sway || e.pledge) return "group";
+  if (e.sway || e.pledge || e.swayPerScandal || e.swayPerPlayed || e.swayPerDenarii || e.cashPledge) return "group";
   return null;
+}
+/** Wat een kaart nu kost: een relic kan de eerste kaart van je beurt goedkoper maken. */
+export function costOf(s: State, c: Card): number {
+  return Math.max(0, c.cost - (s.played === 0 && relicFx(s.relics).discount ? 1 : 0));
 }
 export function canPlay(s: State, c: Card, mode: "zaal" | "gang"): string | null {
   if (s.phase !== "play") return "Niet nu";
-  if (c.cost > s.ap) return "Te weinig Auctoritas";
+  if (costOf(s, c) > s.ap) return "Te weinig Auctoritas";
   const e = mode === "zaal" ? c.zaal : c.gang;
   if (e.denarii && e.denarii < 0 && s.denarii < -e.denarii) return `Kost ${-e.denarii} denarii`;
   if (e.cancel && !s.intents.some((i) => !i.cancelled && i.kind !== "expose")) return `Geen plan meer om te verijdelen`;
@@ -366,9 +432,19 @@ export function reduce(prev: State, a: Action): State {
       if (need === "intent" && (a.intent == null || !s.intents[a.intent] || s.intents[a.intent].cancelled || s.intents[a.intent].kind === "expose")) return prev;
       const e = a.mode === "zaal" ? card.zaal : card.gang;
       const label = a.mode === "zaal" ? card.name : card.gangName;
-      s.ap -= card.cost;
+      s.ap -= costOf(s, card);
       const [inst] = s.hand.splice(idx, 1);
-      s.discard.push(inst);
+      if (card.keywords?.includes("eenmalig")) { s.exhausted.push(inst); s.log.push({ text: `${card.name} is gebruikt: die kaart is weg voor de rest van deze zitting.`, tone: "note" }); }
+      else s.discard.push(inst);
+      // Wat deze kaart extra waard is, bepaalt de toestand van vóór het spelen
+      let extra = 0;
+      if (a.target) {
+        extra += (e.swayPerScandal ?? 0) * s.scandal;
+        extra += (e.swayPerPlayed ?? 0) * Math.min(4, s.played);
+        extra += (e.swayPerDenarii ?? 0) * Math.min(4, Math.floor(s.denarii / 30));
+        if (e.cashPledge) { const g0 = groupOf(s, a.target); extra += e.cashPledge * g0.pledge; if (g0.pledge) s.log.push({ text: `${g0.name}: ${g0.pledge} toezegging${g0.pledge > 1 ? "en" : ""} ingewisseld.`, tone: "good" }); g0.pledge = 0; }
+      }
+      s.played += 1;
       if (e.denarii) s.denarii += e.denarii;
       if (e.ap) s.ap += e.ap;
       if (e.cancel && a.intent != null) {
@@ -377,13 +453,16 @@ export function reduce(prev: State, a: Action): State {
       }
       if (a.target) {
         const g = groupOf(s, a.target);
-        let sway = e.sway ?? 0;
+        let sway = (e.sway ?? 0) + extra;
         const match = a.mode === "zaal" && card.appeal && g.interest === card.appeal;
         if (match) sway *= 2;
         if (sway) shift(s, a.target, sway, match ? `${label} (raakt hun belang)` : label);
         if (e.pledge) { g.pledge += e.pledge; s.log.push({ text: `${label}: ${g.name} krijgt toezegging ${e.pledge}.`, tone: "good" }); }
         if (a.mode === "zaal" && !s.targeted.includes(a.target)) s.targeted.push(a.target);
       }
+      if (e.swayAll) for (const g of s.groups) shift(s, g.id, e.swayAll, label);
+      if (e.pledgeLeaning) for (const g of s.groups) if (g.lean > 0) { g.pledge += e.pledgeLeaning; s.log.push({ text: `${label}: ${g.name} krijgt toezegging ${e.pledgeLeaning}.`, tone: "good" }); }
+      if (e.scandalDown && s.scandal) { s.scandal = Math.max(0, s.scandal - e.scandalDown); s.log.push({ text: `${label}: Schandaal daalt naar ${s.scandal}.`, tone: "good" }); }
       if (e.swayAppeal && card.appeal) {
         for (const g of s.groups) if (g.interest === card.appeal) shift(s, g.id, e.swayAppeal, label);
       }
@@ -394,7 +473,7 @@ export function reduce(prev: State, a: Action): State {
         // Geruchten: bij 3 en 5 Schandaal reageert de zaal meteen
         for (const t of RUMOR_AT) if (before < t && s.scandal >= t) {
           s.log.push({ text: "Er gaan geruchten door de zaal over wat je in de wandelgang doet.", tone: "bad" });
-          for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -1, "Geruchten");
+          if (!relicFx(s.relics).rumorShield) for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") shift(s, g.id, -1, "Geruchten");
         }
         // Wie nu pas schandaal maakt, krijgt de onthulling nog deze beurt over zich heen
         if (s.scandal >= 2 && !s.intents.some((i) => i.kind === "expose")) {
@@ -408,7 +487,7 @@ export function reduce(prev: State, a: Action): State {
         else if (card.rhet === "arg" && s.speech >= 1) s.speech = 2;
         else if (card.rhet === "per" && s.speech === 2) {
           s.log.push({ text: "Applaus! Je toespraak is af: +1 bij elke groep die je deze beurt toesprak.", tone: "good" });
-          for (const id of s.targeted) shift(s, id, 1, "Applaus");
+          for (const id of s.targeted) shift(s, id, 1 + relicFx(s.relics).applause, "Applaus");
           s.speech = 0; s.targeted = [];
         }
       }
@@ -417,7 +496,15 @@ export function reduce(prev: State, a: Action): State {
     }
     case "END_TURN": {
       if (s.phase !== "play") return prev;
-      s.discard.push(...s.hand); s.hand = [];
+      // Behoud: kaarten met dat sleutelwoord (en wat een relic je laat houden) blijven in je hand
+      const keepMax = relicFx(s.relics).retain;
+      const kept: CardInst[] = [], tossed: CardInst[] = [];
+      let free = keepMax;
+      for (const c of s.hand) {
+        if (CARDS[c.id].keywords?.includes("behoud")) kept.push(c);
+        else if (free > 0) { kept.push(c); free--; } else tossed.push(c);
+      }
+      s.discard.push(...tossed); s.hand = kept;
       const steps: FoeStep[] = [];
       for (const it of s.intents) {
         const text = intentText(s, it);
@@ -427,7 +514,7 @@ export function reduce(prev: State, a: Action): State {
         else if (it.kind === "glare") for (const t of it.targets) step.hits.push(shift(s, t, -1, `Strenge blik van ${s.sc.foe}`));
         else if (it.kind === "filibuster") { s.apNext = AP - 1; s.log.push({ text: `${cap(s.sc.foe)} houdt het woord: volgende beurt heb je 1 Auctoritas minder.`, tone: "bad" }); }
         else if (it.kind === "expose") {
-          const n = Math.floor(s.scandal / 2);
+          const n = Math.max(0, Math.floor(s.scandal / 2) - relicFx(s.relics).exposeShield);
           s.log.push({ text: `${cap(s.sc.foe)} onthult je praktijken in de wandelgang.`, tone: "bad" });
           for (const g of s.groups) if (g.interest === "traditie" || g.interest === "eer") step.hits.push(shift(s, g.id, -n, "Onthulling"));
         }
@@ -463,6 +550,13 @@ export function effectText(c: Card, mode: "zaal" | "gang"): string {
   const p: string[] = [];
   if (e.cancel) p.push("Verijdel één plan van je tegenstander");
   if (e.sway) p.push(`+${e.sway} bij een groep`);
+  if (e.swayPerScandal) p.push(`+${e.swayPerScandal} per Schandaal dat je hebt`);
+  if (e.swayPerPlayed) p.push(`+${e.swayPerPlayed} per kaart die je al speelde (max. 4)`);
+  if (e.swayPerDenarii) p.push(`+${e.swayPerDenarii} per 30 denarii (max. 4)`);
+  if (e.cashPledge) p.push(`wissel hun toezegging in: +${e.cashPledge} per toezegging`);
+  if (e.swayAll) p.push(`+${e.swayAll} bij alle groepen`);
+  if (e.pledgeLeaning) p.push(`toezegging ${e.pledgeLeaning} bij elke groep die naar jou overhelt`);
+  if (e.scandalDown) p.push(`−${e.scandalDown} Schandaal`);
   if (e.swayAppeal && c.appeal) p.push(`+${e.swayAppeal} bij elke groep met belang ${INTEREST_LABEL[c.appeal]}`);
   if (e.pledge) p.push(`Toezegging ${e.pledge}`);
   if (e.draw) p.push(`trek ${e.draw}`);
@@ -471,3 +565,10 @@ export function effectText(c: Card, mode: "zaal" | "gang"): string {
   if (e.scandal) p.push(`+${e.scandal} Schandaal`);
   return p.join(", ");
 }
+
+/** De sleutelwoorden van een kaart, voor onder de naam. */
+export const KEYWORD_TEXT: Record<Keyword, string> = {
+  eenmalig: "Eenmalig: na het spelen weg voor de rest van deze zitting",
+  behoud: "Behoud: blijft in je hand als je je beurt eindigt",
+};
+export const relicName = (id: string) => RELICS[id]?.name ?? id;

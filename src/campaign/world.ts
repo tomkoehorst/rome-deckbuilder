@@ -2,7 +2,8 @@
 // Licht kaartbeheer, vrije geschiedenis met bekende personages. Alle belangrijke momenten
 // worden uitgespeeld met je kaartstapel (zie encounters.ts); de rest gebeurt hier.
 import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
-import { startDeck, rewardOptions, MIN_DECK } from "./deck";
+import { startDeck, rewardOffers, MIN_DECK, type Offer } from "./deck";
+import { RELICS } from "../zitting/relics";
 import { CARDS } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
 import {
@@ -76,14 +77,14 @@ export const PROV_INFO: Record<string, { land: Landscape; goods: Good[]; note: s
 // ---------- eigendommen en schenkingen ----------
 export type BuildKind = "tempel" | "aquaduct" | "theater" | "haven" | "markt" | "basiliek" | "bad";
 /** Elk gebouw geeft een kaart voor je stapel zolang het van jou is (`card`, zie logic.ts). */
-export const BUILDS: { id: BuildKind; name: string; cost: number; faam: number; detail: string; card: string; coast?: boolean }[] = [
-  { id: "tempel", name: "Een tempel", cost: 60, faam: 1, card: "b_tempel", detail: "Gewijd aan de goden van de stad. Kaart: Gunst van de goden." },
-  { id: "aquaduct", name: "Een aquaduct", cost: 100, faam: 2, card: "b_aquaduct", detail: "Vers water uit de bergen. Kaart: Water voor het volk." },
-  { id: "theater", name: "Een stenen theater", cost: 140, faam: 3, card: "b_theater", detail: "Iets wat Rome zelf nog niet heeft. Kaart: Spelen voor het volk." },
-  { id: "haven", name: "Een haven", cost: 90, faam: 1, card: "b_haven", coast: true, detail: "Kaden en pakhuizen aan zee. Kaart: Schepen uit het oosten." },
-  { id: "markt", name: "Een marktplein", cost: 70, faam: 1, card: "b_markt", detail: "Kooplieden zweren bij jouw naam. Kaart: Het marktplein." },
-  { id: "basiliek", name: "Een basiliek", cost: 110, faam: 2, card: "b_basiliek", detail: "Een rechtszaal met jouw naam. Kaart: De rechtszaal." },
-  { id: "bad", name: "Een badhuis", cost: 80, faam: 1, card: "b_bad", detail: "Politiek begint in het warme water. Kaart: Een gesprek in het bad." },
+export const BUILDS: { id: BuildKind; name: string; cost: number; faam: number; detail: string; coast?: boolean }[] = [
+  { id: "tempel", name: "Een tempel", cost: 60, faam: 1, detail: "Gewijd aan de goden van de stad." },
+  { id: "aquaduct", name: "Een aquaduct", cost: 100, faam: 2, detail: "Vers water uit de bergen." },
+  { id: "theater", name: "Een stenen theater", cost: 140, faam: 3, detail: "Iets wat Rome zelf nog niet heeft." },
+  { id: "haven", name: "Een haven", cost: 90, faam: 1, coast: true, detail: "Kaden en pakhuizen aan zee. Kaart: Schepen uit het oosten." },
+  { id: "markt", name: "Een marktplein", cost: 70, faam: 1, detail: "Kooplieden zweren bij jouw naam. Kaart: Het marktplein." },
+  { id: "basiliek", name: "Een basiliek", cost: 110, faam: 2, detail: "Een rechtszaal met jouw naam. Kaart: De rechtszaal." },
+  { id: "bad", name: "Een badhuis", cost: 80, faam: 1, detail: "Politiek begint in het warme water. Kaart: Een gesprek in het bad." },
 ];
 export const GRID = 9; // 3 bij 3 vakjes per plek
 /** Eigenaar van een gebouw: "player" of een personage-id (na een overname of een rivaal die zelf bouwt). */
@@ -167,11 +168,12 @@ export type World = {
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
   deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
   reward: Reward | null;          // keuze na een gewonnen confrontatie
+  relics?: string[];              // relics die je als beloning won (relics van ambt, vrienden en gebouwen komen uit relicsOf)
   pol?: Politics;                 // facties, deugden, beloften, keerpunten en vetes (zie politics.ts)
 };
 
 /** Na een overwinning: kies 1 van 3 kaarten, en verbeter of schrap daarna één kaart. */
-export type Reward = { kind: string; options: string[]; title: string; lines: string[] };
+export type Reward = { kind: string; offers: Offer[]; title: string; lines: string[] };
 export type RewardEdit = { op: "upgrade" | "remove"; index: number };
 
 export const ACTIONS = 3;
@@ -236,12 +238,39 @@ export function situationCards(w: World): string[] {
   const d: string[] = [];
   for (const f of friendIds(w)) { const c = charDef(f).card; if (c) d.push(c); }
   if (p.spouse && spouseOf(w)?.alive) d.push("huwelijk");
-  for (const k of new Set(myBuildings(w).map((b) => b.kind))) d.push(buildDef(k).card);
   if (p.office === "consul") d.push("fasces");
   else if (p.office) d.push("praetexta");
   d.push(...politicsCards(w));
+  for (const b of myBuildings(w)) { const c = BUILDING_GRANTS[b.kind]?.card; if (c && !d.includes(c)) d.push(c); }
   return d;
 }
+
+// ---------- relics ----------
+/** Wat een gebouw je geeft: een relic en een kaart. Zolang het gebouw staat, werkt het in elke zitting. */
+export const BUILDING_GRANTS: Record<BuildKind, { relic: string; card: string }> = {
+  tempel: { relic: "tempelrelic", card: "mos" },
+  aquaduct: { relic: "aquaductrelic", card: "mecenas" },
+  theater: { relic: "theaterrelic", card: "crescendo" },
+  haven: { relic: "havenrelic", card: "b_haven" },
+  markt: { relic: "marktrelic", card: "b_markt" },
+  basiliek: { relic: "basilieksrelic", card: "b_basiliek" },
+  bad: { relic: "badrelic", card: "b_bad" },
+};
+export const OFFICE_RELIC: Record<Office, string> = { quaestor: "kas", praetor: "tribunaal", consul: "fasces", propraetor: "curulis", proconsul: "curulis" };
+export const FRIEND_RELIC: Record<string, string> = {
+  cato: "catosegel", crassus: "crassuskluis", pompeius: "pompeiusbrief", cicero: "ciceropen", caesar: "caesarcharme", clodius: "clodiusbende",
+};
+/** Alle relics die je nu bezit, met waar ze vandaan komen. */
+export function relicSources(w: World): { id: string; from: string }[] {
+  const out: { id: string; from: string }[] = [];
+  const add = (id: string | undefined, from: string) => { if (id && RELICS[id] && !out.some((x) => x.id === id)) out.push({ id, from }); };
+  if (w.player.office) add(OFFICE_RELIC[w.player.office], `ambt: ${OFFICE_LABEL[w.player.office]}`);
+  for (const f of friendIds(w)) add(FRIEND_RELIC[f], `vriend: ${charDef(f).short}`);
+  for (const b of myBuildings(w)) add(BUILDING_GRANTS[b.kind]?.relic, `bouwwerk: ${BUILDS.find((x) => x.id === b.kind)?.name ?? b.kind}`);
+  for (const id of w.relics ?? []) add(id, "beloning");
+  return out;
+}
+export function relicsOf(w: World): string[] { return relicSources(w).map((x) => x.id); }
 
 /** De stapel waarmee je een confrontatie ingaat. */
 export function deckOf(w: World): string[] {
@@ -668,7 +697,7 @@ function buildingsYear(w: World) {
     if (rnd(w) > 0.08) continue;
     const f = foes[Math.floor(rnd(w) * foes.length)];
     b.owner = f.id;
-    news(w, `${f.short} neemt ${buildDef(b.kind).name.toLowerCase()} in ${cityOf(b.prov)} van je over. Kaart "${cardName(buildDef(b.kind).card)}" is niet meer van jou.`, "bad", { prov: b.prov });
+    news(w, `${f.short} neemt ${buildDef(b.kind).name.toLowerCase()} in ${cityOf(b.prov)} van je over. Kaart "${cardName(BUILDING_GRANTS[b.kind].card)}" is niet meer van jou.`, "bad", { prov: b.prov });
   }
   if (rnd(w) < 0.12) {
     const f = foes[Math.floor(rnd(w) * foes.length)];
@@ -841,7 +870,7 @@ export type WAction =
   | { t: "ACT"; id: string; target?: string; choice?: string }
   | { t: "EVENT"; choice: string }
   | { t: "RESOLVE"; r: EncResult }
-  | { t: "REWARD"; card: string | null; edit?: RewardEdit }
+  | { t: "REWARD"; offer?: number | null; card?: string | null; edit?: RewardEdit }
   | { t: "BATTLE"; tactic: Tactic }
   | { t: "CHOOSE_PROVINCE"; prov: string }
   | { t: "DISMISS" }
@@ -1024,7 +1053,7 @@ export function wreduce(prev: World, a: WAction): World {
           p.denarii -= b.cost; p.faam += b.faam; w.buildings.push({ prov: p.loc, kind: b.id, slot, owner: "player" });
           if (b.id === "theater") p.factio = clamp(p.factio + 1, -3, 3);
           addVirtue(w, b.id === "tempel" ? "pietas" : b.id === "aquaduct" || b.id === "basiliek" ? "dignitas" : "gloria", 1, lines);
-          lines.push(`${b.name} in ${cityOf(p.loc)} draagt voortaan jouw naam. +${b.faam} Faam. Nieuwe kaart in je stapel: ${cardName(b.card)}.`); news(w, `Je zet ${b.name.toLowerCase()} neer in ${cityOf(p.loc)}.`, "good", { prov: p.loc });
+          lines.push(`${b.name} in ${cityOf(p.loc)} draagt voortaan jouw naam. +${b.faam} Faam. Nieuwe kaart in je stapel: ${cardName(BUILDING_GRANTS[b.id].card)}.`); news(w, `Je zet ${b.name.toLowerCase()} neer in ${cityOf(p.loc)}.`, "good", { prov: p.loc });
           break;
         }
         case "athens": { const sk = (SKILLS.find((x) => x.id === a.choice)?.id ?? "spreken") as Skill; p.denarii -= 25; gainSkill(w, sk, 1, "Athene"); lines.push("Je studeert bij de filosofen van de Academie."); break; }
@@ -1059,7 +1088,7 @@ export function wreduce(prev: World, a: WAction): World {
       if (a.r.won && w.player.alive) {
         // De beloning: de uitkomst verhuist naar het keuzescherm
         const lr = w.lastResult;
-        w.reward = { kind: e.kind, options: rewardOptions(e.kind, ownDeck(w), () => rnd(w), rewardBias(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
+        w.reward = { kind: e.kind, offers: rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
         w.lastResult = null;
       }
       if (e.source === "act") { w.actions -= 1; w.phase = "turn"; }
@@ -1070,9 +1099,11 @@ export function wreduce(prev: World, a: WAction): World {
       const rw = w.reward; if (!rw) return prev;
       const deck = ownDeck(w);
       let removed: string | null = null;
-      if (a.card != null) {
-        if (!rw.options.includes(a.card)) return prev;
-        deck.push(a.card);
+      let got: string[] = [];
+      if (a.offer != null) {
+        const o = rw.offers[a.offer]; if (!o) return prev;
+        deck.push(...o.cards); got = o.cards;
+        if (o.relic) { (w.relics ??= []).push(o.relic); news(w, `Nieuwe relic: ${RELICS[o.relic].name}. ${RELICS[o.relic].text}`, "good"); }
       }
       if (a.edit) {
         const id = deck[a.edit.index];
@@ -1081,7 +1112,7 @@ export function wreduce(prev: World, a: WAction): World {
         else { if (deck.length <= MIN_DECK) return prev; removed = deck.splice(a.edit.index, 1)[0]; }
       }
       const bits: string[] = [];
-      if (a.card) bits.push(`nieuwe kaart: ${CARDS[a.card].name}`);
+      if (got.length) bits.push(`nieuwe kaarten: ${got.map((c) => CARDS[c].name).join(", ")}`);
       if (a.edit?.op === "upgrade") bits.push(`verbeterd: ${CARDS[deck[a.edit.index]].name}`);
       if (a.edit?.op === "remove") bits.push(`geschrapt: ${CARDS[removed!].name}`);
       if (bits.length) news(w, `Je stapel: ${bits.join(", ")}.`, "good");
