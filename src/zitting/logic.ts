@@ -112,7 +112,7 @@ export const CARDS: Record<string, Card> = {
     zaal: { sway: 1, denarii: 10 }, gangName: "Krediet voor vrienden", gang: { sway: 3, pledge: 1, scandal: 1 } },
   b_basiliek: { id: "b_basiliek", name: "De rechtszaal", latin: "Recht spreken onder je eigen dak", cost: 1, rhet: "arg", appeal: "traditie", plan: "traditie",
     zaal: { sway: 2 }, gangName: "Getuigen kopen", gang: { sway: 4, scandal: 2 } },
-  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null, plan: "patronaat",
+  b_bad: { id: "b_bad", name: "Een gesprek in het bad", latin: "Wie samen badt, wordt het eens", cost: 0, rhet: null, appeal: null, plan: "schandaal",
     zaal: { pledge: 1, draw: 1 }, gangName: "Fluisteren in de stoom", gang: { pledge: 2, ap: 1, scandal: 1 } },
 };
 
