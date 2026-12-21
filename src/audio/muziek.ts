@@ -561,7 +561,7 @@ export function slot(won: boolean) {
 export type Effect =
   | "kaartZaal" | "kaartGang" | "groepOp" | "groepNeer" | "raak" | "toezegging"
   | "applaus" | "gerucht" | "meerderheid" | "kwijt" | "verijdeld" | "laatste" | "schandaal"
-  | "telJa" | "telNee" | "telNeutraal" | "tegenstander";
+  | "telJa" | "telNee" | "telNeutraal" | "tegenstander" | "tromgeroffel" | "hartslag" | "uitslagJa" | "uitslagNee";
 
 export function effect(naam: Effect) {
   if (!ctx || !master || !galm || !gewekt) return;
@@ -590,6 +590,10 @@ export function effect(naam: Effect) {
     case "telNee": lier(bus, t, 55, 0.5, 0.3); dum(bus, t, 0.25); break;
     case "telNeutraal": tek(bus, t, 0.35, 0); break;
     case "tegenstander": dum(bus, t, 0.5); tek(bus, t + 0.12, 0.35, 0.2); break;
+    case "tromgeroffel": for (let k = 0; k < 14; k++) { dum(bus, t + k * 0.09, 0.25 + k * 0.04); if (k % 2) tek(bus, t + k * 0.09 + 0.04, 0.2, (k % 4) / 2 - 0.5); } dum(bus, t + 1.35, 0.95); break;
+    case "hartslag": dum(bus, t, 0.7); dum(bus, t + 0.38, 0.5); bourdon(bus, t, 1.6, [36], 0.3); break;
+    case "uitslagJa": cornu(bus, t, 0.35, 62, 0.5, 0); cornu(bus, t + 0.4, 0.9, 69, 0.55, 0.1); dum(bus, t + 0.4, 0.8); [64, 69, 73, 76, 81].forEach((m, k) => lier(bus, t + 0.5 + k * 0.08, m, 0.5, k / 3 - 0.6)); break;
+    case "uitslagNee": dum(bus, t, 0.9); cornu(bus, t + 0.1, 1.1, 55, 0.4, -0.1); bourdon(bus, t, 2.2, [38, 41], 0.45); break;
   }
 }
 

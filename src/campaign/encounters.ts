@@ -1,5 +1,5 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
-import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
+import { PREP_POOL, START_GROUPS, TRIAL, type Venue, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
 import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, inProloog, HOMES, TEACHER, tries, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
@@ -28,10 +28,10 @@ function localScenario(w: World, tag: string): (Partial<Omit<Scenario, "groups">
   const raad = groups([["Raadsleden", "Oudere notabelen van het stadje, hechten aan de oude gebruiken"], ["Handelaren", "Kooplieden op de markt, denken aan de handel"], ["Boeren", "Landeigenaren uit de omgeving, willen rust en orde"]]);
   const hof = groups([["Rechters", "Plaatselijke rechters, hechten aan de oude gebruiken"], ["Handelaren", "Kooplieden die als gezworenen dienen"], ["Burgers", "Brave burgers die orde willen"]]);
   switch (tag) {
-    case "c1": return { venue: "curia" as const, title: "Het grensgeschil", place: `Markt van ${town}, 75 v.Chr. · Je oom twist met zijn buurman over een grenssteen`, intro: `Je oom Gaius ligt overhoop met zijn buurman Titus Vettius over de grens tussen hun akkers. Het stadsbestuur van ${town} luistert. ${TEACHER} spreekt voor je oom, jij kijkt mee.`, foe: "Titus Vettius", foeFull: "Titus Vettius, de buurman", foeTitle: "Aanspraak op de grens", yes: "Voor je oom", no: "Voor de buurman", winText: "De grens blijft zoals je oom wil", loseText: "De buurman krijgt zijn zin", groups: raad };
-    case "c2": return { venue: "curia" as const, title: "Je buurman voor de rechter", place: `Rechtbank van ${town}, 75 v.Chr. · Je buurman staat terecht`, intro: `Je buurman wordt beschuldigd van het verplaatsen van een grenssteen. Marcus Gellius klaagt hem aan. Jij verdedigt hem, met tips onderweg.`, foe: "Marcus Gellius", foeFull: "Marcus Gellius (aanklager)", foeTitle: "Aanklacht", winText: "Je buurman is vrijgesproken", loseText: "Je buurman is veroordeeld", groups: hof };
-    case "c3": return { venue: "curia" as const, title: `De gemeenteraad van ${town}`, place: `Raadhuis van ${town}, 75 v.Chr. · De raad stemt over jouw voorstel`, intro: `Je wilt in de raad van ${town}. Lucius Tettius, een zittend raadslid, verzet zich tegen je voorstel.`, foe: "Lucius Tettius", foeFull: "Lucius Tettius (raadslid)", foeTitle: "Tegenvoorstel", yes: "Voor jouw voorstel", no: "Tegen", winText: "De raad volgt jou", loseText: "De raad volgt Tettius", groups: raad };
-    case "c5": return { venue: "curia" as const, title: `Proces in ${cap}`, place: `Rechtbank van ${cap}, 75 v.Chr. · Je verdedigt een handelaar uit ${town}`, intro: `Een handelaar uit ${town} wordt in ${cap} aangeklaagd. Sextus Naevius leidt de aanklacht en onderbreekt je graag.`, foe: "Sextus Naevius", foeFull: "Sextus Naevius (aanklager)", foeTitle: "Aanklacht", winText: "De handelaar is vrijgesproken", loseText: "De handelaar is veroordeeld", groups: hof };
+    case "c1": return { venue: "markt" as const, title: "Het grensgeschil", place: `Markt van ${town}, 75 v.Chr. · Je oom twist met zijn buurman over een grenssteen`, intro: `Je oom Gaius ligt overhoop met zijn buurman Titus Vettius over de grens tussen hun akkers. Het stadsbestuur van ${town} luistert. ${TEACHER} spreekt voor je oom, jij kijkt mee.`, foe: "Titus Vettius", foeFull: "Titus Vettius, de buurman", foeTitle: "Aanspraak op de grens", yes: "Voor je oom", no: "Voor de buurman", winText: "De grens blijft zoals je oom wil", loseText: "De buurman krijgt zijn zin", groups: raad };
+    case "c2": return { venue: "basilica" as const, title: "Je buurman voor de rechter", place: `Rechtbank van ${town}, 75 v.Chr. · Je buurman staat terecht`, intro: `Je buurman wordt beschuldigd van het verplaatsen van een grenssteen. Marcus Gellius klaagt hem aan. Jij verdedigt hem, met tips onderweg.`, foe: "Marcus Gellius", foeFull: "Marcus Gellius (aanklager)", foeTitle: "Aanklacht", winText: "Je buurman is vrijgesproken", loseText: "Je buurman is veroordeeld", groups: hof };
+    case "c3": return { venue: "raadhuis" as const, title: `De gemeenteraad van ${town}`, place: `Raadhuis van ${town}, 75 v.Chr. · De raad stemt over jouw voorstel`, intro: `Je wilt in de raad van ${town}. Lucius Tettius, een zittend raadslid, verzet zich tegen je voorstel.`, foe: "Lucius Tettius", foeFull: "Lucius Tettius (raadslid)", foeTitle: "Tegenvoorstel", yes: "Voor jouw voorstel", no: "Tegen", winText: "De raad volgt jou", loseText: "De raad volgt Tettius", groups: raad };
+    case "c5": return { venue: "basilica" as const, title: `Proces in ${cap}`, place: `Rechtbank van ${cap}, 75 v.Chr. · Je verdedigt een handelaar uit ${town}`, intro: `Een handelaar uit ${town} wordt in ${cap} aangeklaagd. Sextus Naevius leidt de aanklacht en onderbreekt je graag.`, foe: "Sextus Naevius", foeFull: "Sextus Naevius (aanklager)", foeTitle: "Aanklacht", winText: "De handelaar is vrijgesproken", loseText: "De handelaar is veroordeeld", groups: hof };
   }
   return null;
 }
@@ -47,6 +47,14 @@ export function escalation(w: World): number {
   return w.turn >= 8 ? 4 : w.turn >= 6 ? 3 : w.turn >= 4 ? 2 : w.turn >= 2 ? 1 : 0;
 }
 
+/** Waar de zitting speelt: in Rome de Curia, het Forum of een basilica; in de provincie een villa, herberg of marktplein; een krijgsraad in een tent. */
+export function venueFor(w: World, e: Encounter): Venue {
+  if (e.kind === "battle") return "tent";
+  if (w.player.loc === "latium") return e.kind === "senate" ? "curia" : e.kind === "trial" && e.role === "defend" && w.turn % 2 === 0 ? "basilica" : "forum";
+  if (w.estates.includes(w.player.loc) || w.patron.includes(w.player.loc)) return "villa";
+  return w.turn % 2 === 0 ? "markt" : "herberg";
+}
+
 export function buildEncounter(w: World, e: Encounter): Built {
   const b = buildBase(w, e);
   // Een debat over de agenda van een factie is zwaarder: je staat tegenover haar leider zelf
@@ -57,6 +65,11 @@ export function buildEncounter(w: World, e: Encounter): Built {
     b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 3 ? 1 : 0) + (x >= 5 ? 1 : 0) } };
   }
   if (inProloog(w) && w.chapter! <= 3) b.setup.zaalOnly = true;
+  if (!inProloog(w)) {
+    const venue = venueFor(w, e), sc = b.setup.scenario, pn = provDef(w.player.loc).name;
+    const plek = venue === "herberg" ? `Herberg in ${pn}` : venue === "markt" ? `Marktplein in ${pn}` : venue === "villa" ? `Villa in ${pn}` : venue === "tent" ? "De veldtent" : venue === "basilica" ? "Basilica, Rome" : null;
+    b.setup.scenario = { ...sc, venue, place: plek ? `${plek}, ${w.year} v.Chr.${sc.place.includes(" · ") ? " · " + sc.place.split(" · ").slice(1).join(" · ") : ""}` : sc.place };
+  }
   return b;
 }
 

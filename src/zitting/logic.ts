@@ -241,7 +241,7 @@ export type Scenario = {
   foe: string; foeFull: string; foeTitle: string;
   rounds: number; roundNames: string[]; groups: Group[]; power: Power;
   yes: string; no: string; winText: string; loseText: string;
-  venue?: "curia" | "forum";
+  venue?: Venue;
   winNote?: string; loseNote?: string;
 };
 
@@ -254,6 +254,7 @@ export const SENATE: Scenario = {
   yes: "Voor de wet", no: "Tegen", winText: "De Lex agraria is aangenomen", loseText: "De Lex agraria is verworpen",
 };
 
+export type Venue = "curia" | "forum" | "herberg" | "markt" | "raadhuis" | "villa" | "basilica" | "tent";
 export const TRIAL: Scenario = {
   id: "proces", title: "Je eerste pleidooi", place: "Forum Romanum, 70 v.Chr. · Rechtszaak om afpersing",
   intro: "70 v.Chr. Je vriend Publius wordt beschuldigd van afpersing in Sicilië. Jij verdedigt hem. De jury bestaat uit drie blokken.",

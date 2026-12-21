@@ -4,7 +4,7 @@ import Curia3D from "./Curia3D";
 import { FoeTurn, type Beat } from "./FoeTurn";
 import { useMuziek } from "../audio/MuziekKnop";
 import { slot, spanning } from "../audio/muziek";
-import { MomentBanner, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
+import { MomentBanner, SpeechBubble, speechFor, ScandalEdge, VoteReveal, flyCard, useFx, type GroupFx } from "./fx";
 import {
   CARDS, INTEREST_LABEL, LEAN_MAX, RHET_LABEL,
   canPlay, costOf, coachMove, coachEndWhy, forecast, lessons, sharePct, effectText, PLAN_INFO, KEYWORD_TEXT, relicName, groupOf, intentText, needsTarget, prepNeeded, reduce, tally, type Action,
@@ -35,9 +35,21 @@ function Clock({ s }: { s: State }) {
   );
 }
 
-function TallyBar({ s }: { s: State }) {
+/** In de laatste beurt van een echte zitting zie je de stand niet meer in getallen, alleen een peiling in woorden. */
+function pollWords(s: State): string {
+  const f = forecast(s), total = f.you + f.cato || 1, m = (f.you - f.cato) / total;
+  return m > 0.15 ? "Je staat ruim voor" : m > 0.04 ? "Je staat licht voor" : m >= -0.04 ? "Dit wordt nipt" : m >= -0.15 ? "Je staat licht achter" : "Je staat ver achter";
+}
+function TallyBar({ s, secret }: { s: State; secret?: boolean }) {
   const t = tally(s.groups);
   const total = t.you + t.cato;
+  if (secret) return (
+    <div>
+      <div className="text-sm font-bold">De laatste beurt: daarna wordt er gestemd.</div>
+      <p className="mt-1 rounded-xl bg-butter px-2 py-1 text-sm font-bold" title="Een schatting van de zaal: de exacte stand zie je pas bij de stemming.">Peiling in de zaal: {pollWords(s)}.</p>
+      <p className="mt-1 text-xs text-mute">De groepen hierboven laten per groep zien hoe ze neigen. De totale stand blijft verborgen tot de stemming.</p>
+    </div>
+  );
   const pct = (n: number) => `${(n / total) * 100}%`;
   const lead = t.you > t.cato ? "Je hebt nu een meerderheid" : t.you === t.cato ? "Het staat gelijk" : `${cap(s.sc.foe)} heeft nu een meerderheid`;
   const f = s.phase === "play" ? forecast(s) : null;
@@ -360,7 +372,7 @@ function coachTip(s: State, sel: Sel, selCard: Card | null, need: string | null,
       `Kies een groep. Groepen met belang ${selCard?.appeal ? INTEREST_LABEL[selCard.appeal] : ""} hebben een groene rand: daar telt je argument dubbel.`],
     ["target", need === "group", "Klik op de groep die je wilt overtuigen, in de zaal of op hun kaart. Kijk naar de meter: links is tegen, rechts is voor."],
     ["start", s.round === 1 && s.speech === 0 && s.ap === 3,
-      `Welkom op het forum. Bovenaan zie je de stand: groepen die voor je leunen stemmen voor, de rest tegen of blanco. Begin met een kaart met het label Opening: klik op de bovenkant ("In de zaal") van die kaart.`],
+      `Welkom in de zaal. Bovenaan zie je de stand: groepen die voor je leunen stemmen voor, de rest tegen of blanco. Begin met een kaart met het label Opening: klik op de bovenkant ("In de zaal") van die kaart.`],
     ["arg", s.speech === 1, "Je toespraak is geopend. Speel nu een Argument. Zoek een groep met hetzelfde belang als de kaart (de gekleurde labels): dan telt het dubbel."],
     ["slot", s.speech === 2, "Sluit af met een Slot (Peroratio). Dan krijg je applaus: +1 bij elke groep die je deze beurt hebt toegesproken."],
     ["intents", s.round === 1 && s.ap <= 2, `In het rode vak staat wat ${foe} aan het eind van deze beurt doet. Op de groepskaarten zie je wie hij aanvalt. Met een Interruptie verijdel je één plan.`],
@@ -405,6 +417,12 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
   useEffect(() => {
     if (narrating) stage.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }, [narrating]);
+  const [said, setSaid] = useState<{ key: number; text: string; whisper: boolean } | null>(null);
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), 2600); return () => clearTimeout(t); }, [said]);
+  const speak = (uid: number, mode: "zaal" | "gang", group: string | null) => {
+    const c = CARDS[s.hand.find((h) => h.uid === uid)?.id ?? ""]; if (!c) return;
+    setSaid({ key: s.nextUid + s.played, ...speechFor(c, mode, group, s.nextUid + s.played) });
+  };
   const doneNarrating = () => { setShown(s.foeTurn?.round ?? 0); setBeat(null); };
   const fx = useFx(s, narrating);
   // De stemming als telling (niet opnieuw bij een opgeslagen spel dat al klaar is)
@@ -437,10 +455,10 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
   const pickMode = (uid: number, mode: "zaal" | "gang") => {
     const c = CARDS[s.hand.find((h) => h.uid === uid)!.id];
     if (sel && sel.uid === uid && sel.mode === mode) { setSel(null); return; }
-    if (!needsTarget(c, mode)) { if (!canPlay(s, c, mode)) fly(uid, mode, stage.current); dispatch({ type: "PLAY", uid, mode }); setSel(null); return; }
+    if (!needsTarget(c, mode)) { if (!canPlay(s, c, mode)) fly(uid, mode, stage.current); speak(uid, mode, null); dispatch({ type: "PLAY", uid, mode }); setSel(null); return; }
     setSel({ uid, mode });
   };
-  const pickGroup = (id: GroupId) => { if (!sel) return; fly(sel.uid, sel.mode, document.querySelector(`[data-group="${id}"]`)); dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, target: id }); setSel(null); };
+  const pickGroup = (id: GroupId) => { if (!sel) return; fly(sel.uid, sel.mode, document.querySelector(`[data-group="${id}"]`)); speak(sel.uid, sel.mode, s.groups.find((x) => x.id === id)?.name.toLowerCase() ?? null); dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, target: id }); setSel(null); };
   const pickIntent = (i: number) => { if (!sel) return; fly(sel.uid, sel.mode, visible(`[data-intent="${i}"]`)); dispatch({ type: "PLAY", uid: sel.uid, mode: sel.mode, intent: i }); setSel(null); };
 
   const prompt = !tip && sel && selCard
@@ -462,10 +480,10 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
         <Curia3D s={s} pickable={need === "group" && !narrating} onPick={(id) => pickGroup(id)} beat={narrating ? beat : null} narrated>
           {narrating ? <FoeTurn key={s.foeTurn!.round} s={s} onBeat={setBeat} onDone={doneNarrating} />
             : revealing ? <VoteReveal s={s} onDone={onthul} />
-            : fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}
+            : <>{fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}{said && !fx.moment ? <SpeechBubble said={said} /> : null}</>}
         </Curia3D>
       </div>
-      <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} />{s.relics.length > 0 && <p className="mt-3 flex flex-wrap gap-1 text-xs" aria-label="Relics">{s.relics.map((r) => <span key={r} title={RELICS[r]?.text} className="rounded-full bg-butter px-2 py-0.5 font-bold">{relicName(r)}</span>)}</p>}</div>
+      {!(s.phase === "end" && !revealed && !hints) && <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} secret={!hints && !demo && s.phase === "play" && s.round === s.rounds && s.rounds > 1} />{s.relics.length > 0 && <p className="mt-3 flex flex-wrap gap-1 text-xs" aria-label="Relics">{s.relics.map((r) => <span key={r} title={RELICS[r]?.text} className="rounded-full bg-butter px-2 py-0.5 font-bold">{relicName(r)}</span>)}</p>}</div>}
 
       {tip && (
         <div className="sticky top-2 z-10 mt-4 flex gap-3 rounded-2xl border-2 border-ink bg-butter p-3 shadow-lift" role="status">
