@@ -34,12 +34,12 @@ const C = {
 type Theme = { bg: string; hemi: [number, number, number]; sun: [number, number]; wall: number; stucco: number; tier: number; floor: "opus" | "planks" | "cobble" | "tiles"; floorCol: [string, string]; walls: boolean; windows: boolean; statue: boolean };
 const THEMES: Record<string, Theme> = {
   curia: { bg: "#E9DFD0", hemi: [0xfff8ee, 0xb8a89a, 1.7], sun: [0xfff0dc, 2.2], wall: C.wall, stucco: C.stucco, tier: C.marble, floor: "opus", floorCol: ["#efe7da", "#c9a9a6"], walls: true, windows: true, statue: true },
-  raadhuis: { bg: "#E6D8C3", hemi: [0xfff1dc, 0xa8977f, 1.6], sun: [0xffe6c2, 2.0], wall: 0xe9d5b5, stucco: 0xc9a77a, tier: 0xb98d5c, floor: "planks", floorCol: ["#b08a5c", "#9b7648"], walls: true, windows: true, statue: false },
+  raadhuis: { bg: "#EADFCB", hemi: [0xfff3e0, 0xc2ad8c, 2.0], sun: [0xffeccc, 2.2], wall: 0xf0dcb8, stucco: 0xd9b98a, tier: 0xd2aa78, floor: "planks", floorCol: ["#d8bb8e", "#c6a574"], walls: true, windows: true, statue: false },
   basilica: { bg: "#EDE6DA", hemi: [0xfff8ee, 0xc2b4a4, 1.8], sun: [0xfff3df, 2.3], wall: 0xf1e6d2, stucco: 0xd9c4a0, tier: 0xe8dccb, floor: "tiles", floorCol: ["#efe5d3", "#b9a587"], walls: true, windows: true, statue: false },
   villa: { bg: "#EFDCC4", hemi: [0xfff0d8, 0xc79a78, 1.8], sun: [0xffe1b8, 2.4], wall: 0xc4573f, stucco: 0xf1dfb9, tier: 0xe8d6b2, floor: "tiles", floorCol: ["#e7d3ad", "#8f6b4a"], walls: true, windows: false, statue: false },
-  herberg: { bg: "#5A4030", hemi: [0xffe6c0, 0x9a7650, 2.3], sun: [0xffc88a, 1.7], wall: 0x9a7048, stucco: 0x6a4a30, tier: 0xa87848, floor: "planks", floorCol: ["#a37a50", "#8a6440"], walls: true, windows: false, statue: false },
+  herberg: { bg: "#7A5A44", hemi: [0xffeacb, 0xb8936a, 2.6], sun: [0xffd09a, 1.9], wall: 0xb88a5c, stucco: 0x8a6240, tier: 0xcaa066, floor: "planks", floorCol: ["#c09868", "#a98048"], walls: true, windows: false, statue: false },
   markt: { bg: "#CFE3EE", hemi: [0xf4f8ff, 0xd8c7a6, 1.9], sun: [0xfff6df, 2.6], wall: 0xe9dcc4, stucco: 0xd3b88a, tier: 0xd6c4a2, floor: "cobble", floorCol: ["#cdbb96", "#a99575"], walls: false, windows: false, statue: false },
-  tent: { bg: "#B9B2A4", hemi: [0xfff0dc, 0x9a8a70, 1.5], sun: [0xffe9c8, 1.8], wall: 0xb4543f, stucco: 0x8d3d2e, tier: 0x9a7a52, floor: "planks", floorCol: ["#9d855d", "#85704c"], walls: true, windows: false, statue: false },
+  tent: { bg: "#CFC8B8", hemi: [0xfff3e2, 0xb09c80, 1.9], sun: [0xffeccc, 2.0], wall: 0xc9715a, stucco: 0xa4503c, tier: 0xb99a6a, floor: "planks", floorCol: ["#b39a70", "#9c845c"], walls: true, windows: false, statue: false },
 };
 
 function floorTexture(kind: Theme["floor"] = "opus", col: [string, string] = ["#efe7da", "#c9a9a6"]): THREE.CanvasTexture {
