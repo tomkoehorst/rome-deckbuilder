@@ -182,7 +182,7 @@ function CardFace({ c, s, selected, onPick, disabledAll }: {
     <div className={`flex w-[176px] shrink-0 flex-col sm:w-auto rounded-2xl border bg-panel shadow-soft ${selected ? "-translate-y-2 border-ink shadow-lift" : "border-line"} transition`}>
       {half("zaal")}
       <div className="flex-1" />
-      {half("gang")}
+      {!s?.zaalOnly && half("gang")}
     </div>
   );
 }
@@ -365,9 +365,9 @@ function coachTip(s: State, sel: Sel, selCard: Card | null, need: string | null,
     ["slot", s.speech === 2, "Sluit af met een Slot (Peroratio). Dan krijg je applaus: +1 bij elke groep die je deze beurt hebt toegesproken."],
     ["intents", s.round === 1 && s.ap <= 2, `In het rode vak staat wat ${foe} aan het eind van deze beurt doet. Op de groepskaarten zie je wie hij aanvalt. Met een Interruptie verijdel je één plan.`],
     ["end", s.ap === 0 || !s.hand.length, `Je Auctoritas is op. Klik op "Beurt beëindigen": dan voert ${foe} zijn plannen uit en begint een nieuwe beurt.`],
-    ["risico", s.round === 1 && s.played >= 1 && s.scandal === 0 && s.hand.some((h) => CARDS[h.id].gang.scandal),
+    ["risico", !s.zaalOnly && s.round === 1 && s.played >= 1 && s.scandal === 0 && s.hand.some((h) => CARDS[h.id].gang.scandal),
       "Let op: de onderste helft ('In de wandelgang') is sterk maar geeft Schandaal, zichtbaar als rode chip op de kaart. Bij 2 Schandaal ontmaskert je tegenstander je elke beurt, en dat kost je stemmen. Het Reinigingsoffer haalt Schandaal weer weg."],
-    ["gang", s.round === 2, "Nieuw: de onderste helft van een kaart is de wandelgang. Achter de schermen is vaak sterker, maar je krijgt Schandaal. Vanaf 2 Schandaal ontmaskert je tegenstander je elke beurt, en dat kun je niet verijdelen."],
+    ["gang", s.round === 2 && !s.zaalOnly, "Nieuw: de onderste helft van een kaart is de wandelgang. Achter de schermen is vaak sterker, maar je krijgt Schandaal. Vanaf 2 Schandaal ontmaskert je tegenstander je elke beurt, en dat kun je niet verijdelen."],
     ["last", s.round === s.rounds, "Laatste beurt: daarna stemt de jury. Zorg dat de meeste stemmen aan jouw kant staan."],
   ];
   for (const [id, cond, text] of tips) if (cond && !(seen.has(id) && ["start", "intents", "gang", "last", "risico"].includes(id))) return { id, text };
@@ -497,7 +497,7 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
               {demo && (
                 <div className="mt-3 rounded-2xl bg-butter p-3">
                   <div className="text-xs font-bold uppercase tracking-wide text-mute">Je leraar speelt, jij kijkt</div>
-                  <p className="mt-1 text-sm">{why ?? "Quintus Mucius Scaevola neemt je mee de zitting in. Hij speelt zijn kaarten één voor één en legt uit wat hij doet. Klik op 'Volgende zet'."}</p>
+                  <p className="mt-1 text-sm">{why ?? "Je leraar neemt je mee de zitting in. Hij speelt zijn kaarten één voor één en legt uit wat hij doet. Klik op 'Volgende zet'."}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button className="btn" autoFocus disabled={narrating} onClick={coachStep}>Volgende zet</button>
                     <button className="btn-ghost" disabled={narrating} onClick={coachAuto}>Speel automatisch uit</button>

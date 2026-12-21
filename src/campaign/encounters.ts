@@ -1,7 +1,7 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
-import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, inProloog, HOMES, tries, type Encounter, type World } from "./world";
+import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, inProloog, HOMES, TEACHER, tries, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
@@ -17,6 +17,27 @@ function mod(groups: Group[], m: Record<string, number>) {
 function friendLean(w: World, groups: Group[]) {
   for (const f of friendIds(w)) { const g = charDef(f).group; if (g) mod(groups, { [g]: 2 }); }
   for (const f of enemyIds(w)) { const g = charDef(f).group; if (g) mod(groups, { [g]: -1 }); }
+}
+
+
+/** Zaken in de proloog spelen in je eigen stadje, met lokale namen. Rome en Publius komen pas in stap 6. */
+function localScenario(w: World, tag: string): (Partial<Omit<Scenario, "groups">> & { groups: (sc: Scenario) => Group[] }) | null {
+  const town = w.home?.town ?? "je stad";
+  const cap = provDef(HOMES.find((h) => h.prov === w.home?.prov)?.capital ?? "umbria").city?.name ?? "de hoofdstad";
+  const groups = (names: [string, string][]) => (sc: Scenario) => sc.groups.map((g, i) => ({ ...g, name: names[i][0], who: names[i][1] }));
+  const raad = groups([["Raadsleden", "Oudere notabelen van het stadje, hechten aan de oude gebruiken"], ["Handelaren", "Kooplieden op de markt, denken aan de handel"], ["Boeren", "Landeigenaren uit de omgeving, willen rust en orde"]]);
+  const hof = groups([["Rechters", "Plaatselijke rechters, hechten aan de oude gebruiken"], ["Handelaren", "Kooplieden die als gezworenen dienen"], ["Burgers", "Brave burgers die orde willen"]]);
+  switch (tag) {
+    case "c1": return { title: "Het grensgeschil", place: `Markt van ${town}, 75 v.Chr. · Je oom twist met zijn buurman over een grenssteen`, intro: `Je oom Gaius ligt overhoop met zijn buurman Titus Vettius over de grens tussen hun akkers. Het stadsbestuur van ${town} luistert. ${TEACHER} spreekt voor je oom, jij kijkt mee.`, foe: "Titus Vettius", foeFull: "Titus Vettius, de buurman", foeTitle: "Aanspraak op de grens", yes: "Voor je oom", no: "Voor de buurman", winText: "De grens blijft zoals je oom wil", loseText: "De buurman krijgt zijn zin", groups: raad };
+    case "c2": return { title: "Je buurman voor de rechter", place: `Rechtbank van ${town}, 75 v.Chr. · Je buurman staat terecht`, intro: `Je buurman wordt beschuldigd van het verplaatsen van een grenssteen. Marcus Gellius klaagt hem aan. Jij verdedigt hem, met tips onderweg.`, foe: "Marcus Gellius", foeFull: "Marcus Gellius (aanklager)", foeTitle: "Aanklacht", winText: "Je buurman is vrijgesproken", loseText: "Je buurman is veroordeeld", groups: hof };
+    case "c3": return { title: `De gemeenteraad van ${town}`, place: `Raadhuis van ${town}, 75 v.Chr. · De raad stemt over jouw voorstel`, intro: `Je wilt in de raad van ${town}. Lucius Tettius, een zittend raadslid, verzet zich tegen je voorstel.`, foe: "Lucius Tettius", foeFull: "Lucius Tettius (raadslid)", foeTitle: "Tegenvoorstel", yes: "Voor jouw voorstel", no: "Tegen", winText: "De raad volgt jou", loseText: "De raad volgt Tettius", groups: raad };
+    case "c5": return { title: `Proces in ${cap}`, place: `Rechtbank van ${cap}, 75 v.Chr. · Je verdedigt een handelaar uit ${town}`, intro: `Een handelaar uit ${town} wordt in ${cap} aangeklaagd. Sextus Naevius leidt de aanklacht en onderbreekt je graag.`, foe: "Sextus Naevius", foeFull: "Sextus Naevius (aanklager)", foeTitle: "Aanklacht", winText: "De handelaar is vrijgesproken", loseText: "De handelaar is veroordeeld", groups: hof };
+  }
+  return null;
+}
+function applyLocal(w: World, tag: string, sc: Scenario): Scenario {
+  const l = localScenario(w, tag);
+  return l ? ({ ...sc, ...l, groups: l.groups(sc) } as Scenario) : sc;
 }
 
 export type Built = { setup: Setup; hints: boolean; demo?: boolean };
@@ -35,6 +56,7 @@ export function buildEncounter(w: World, e: Encounter): Built {
     const pw = b.setup.scenario.power;
     b.setup.scenario = { ...b.setup.scenario, power: { ...pw, speech: pw.speech + x, final: pw.final + x, glare: pw.glare + (x >= 3 ? 1 : 0) + (x >= 5 ? 1 : 0) } };
   }
+  if (inProloog(w) && w.chapter! <= 3) b.setup.zaalOnly = true;
   return b;
 }
 
@@ -43,15 +65,17 @@ function buildBase(w: World, e: Encounter): Built {
   const deck = deckOf(w);
   const scandal = p.infamia >= 4 ? 1 : 0;
   if (e.kind === "trial" && e.role === "demo") {
-    // Je leraar speelt de zitting, jij kijkt. Hij laat ook één keer risico (Schandaal) en herstel (Reinigingsoffer) zien.
+    // Je leraar speelt, jij kijkt. In de proloog zonder wandelgang; later laat hij ook één keer risico (Schandaal) en herstel (Reinigingsoffer) zien.
     const s = trialSetup();
-    s.deck = [...s.deck, "dossier"];  // een kaart met een wandelgangkant om het risico te laten zien
+    if (inProloog(w)) { s.scenario = applyLocal(w, "c1", s.scenario); s.deck = s.deck.filter((c) => c !== "reiniging"); }
+    else s.deck = [...s.deck, "dossier"];
     return { setup: s, hints: false, demo: true };
   }
   if (e.kind === "trial" && e.role === "tutorial") {
     const s = trialSetup();
     const tag = e.claim ?? "c2";
-    if (tag === "c2" || !inProloog(w)) { s.deck = [...s.deck]; return { setup: s, hints: true }; }
+    const withLoc = (sc: Scenario) => (inProloog(w) ? applyLocal(w, tag, sc) : sc);
+    if (tag === "c2" || !inProloog(w)) { s.scenario = withLoc(s.scenario); if (inProloog(w)) s.deck = s.deck.filter((c) => c !== "reiniging"); return { setup: s, hints: true }; }
     // Hoofdstuk 3 tot 6: je speelt met je eigen stapel; elke mislukte poging maakt de tegenstander zwakker
     const town = w.home?.town ?? "je stad", cap = provDef(HOMES.find((h) => h.prov === w.home?.prov)?.capital ?? "umbria").city?.name ?? "de hoofdstad";
     const easy = tries(w, tag);
@@ -59,7 +83,7 @@ function buildBase(w: World, e: Encounter): Built {
     const pw: Power = { ...base, speech: Math.max(1, base.speech - easy), final: Math.max(2, base.final - easy), filibuster: false };
     const title = tag === "c3" ? `De gemeenteraad van ${town}` : tag === "c5" ? `Proces in ${cap}` : "Je eerste zaak in Rome";
     const place = tag === "c3" ? `${town}, 75 v.Chr. · De raad stemt over jouw voorstel` : tag === "c5" ? `${cap}, 75 v.Chr. · Je verdedigt een cliënt` : "Forum Romanum, 75 v.Chr. · Je eerste echte zaak";
-    s.scenario = { ...s.scenario, title, place, intro: place, power: pw };
+    s.scenario = withLoc({ ...s.scenario, title, place, intro: place, power: pw });
     s.deck = deck; s.relics = relicsOf(w); s.denarii = Math.max(0, p.denarii);
     return { setup: s, hints: tag !== "c6" };
   }

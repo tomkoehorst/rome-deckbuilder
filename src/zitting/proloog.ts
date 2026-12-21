@@ -21,7 +21,7 @@ export type Step = { id: string; age: string; title: string; text: string; optio
 export const CHARACTERS: Option[] = [
   { id: "patricier", title: "Gaius Valerius Flaccus", text: "Patriciër uit een oude, verarmde familie. Je naam opent deuren bij de adel, je beurs niet.",
     bonus: { skills: { recht: 1, faam: 1 }, denarii: 0, lean: { adel: 1 } }, flavor: "Oude adel begint 1 dichter bij jou" },
-  { id: "novus", title: "Aulus Fabricius", text: "Homo novus: zoon van een rijke ridder uit Arpinum. Niemand in je familie zat ooit in de senaat.",
+  { id: "novus", title: "Aulus Fabricius", text: "Homo novus: zoon van een rijke ridder uit een provinciestad. Niemand in je familie zat ooit in de senaat.",
     bonus: { skills: { spreken: 1, handel: 1 }, denarii: 20 } },
   { id: "soldaat", title: "Lucius Septimius", text: "Zoon van een centurio van Marius. Je groeide op tussen veteranen en kent hun taal.",
     bonus: { skills: { krijg: 1, sluw: 1 }, lean: { veteranen: 1 } }, flavor: "Oud-officieren beginnen 1 dichter bij jou" },
@@ -31,7 +31,7 @@ export const STEPS: Step[] = [
   { id: "jeugd", age: "16 jaar · 90 v.Chr.", title: "Je opleiding", text: "Je vader wil dat je iets wordt. Waar breng je je jonge jaren door?",
     options: [
       { id: "rhodos", title: "Retorica op Rhodos", text: "Je leert spreken bij de beste Griekse leraren.", bonus: { skills: { spreken: 2 } } },
-      { id: "jurist", title: "In de leer bij een jurist", text: "Je zit dag in dag uit bij de oude Scaevola en leert het recht van de voorouders.", bonus: { skills: { recht: 2 } } },
+      { id: "jurist", title: "In de leer bij een jurist", text: "Je zit dag in dag uit bij een oude jurist en leert het recht van de voorouders.", bonus: { skills: { recht: 2 } } },
       { id: "leger", title: "Contubernalis in het leger", text: "Je dient als jonge officier in de Bondgenotenoorlog.", bonus: { skills: { krijg: 1, faam: 1 } } },
       { id: "oom", title: "Bij je oom in de handel", text: "Graan, slaven en leningen in Puteoli. Je leert hoe geld werkt, en hoe je het verbergt.", bonus: { skills: { handel: 1, sluw: 1 } } },
     ] },
