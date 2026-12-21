@@ -2,7 +2,7 @@
 // Licht kaartbeheer, vrije geschiedenis met bekende personages. Alle belangrijke momenten
 // worden uitgespeeld met je kaartstapel (zie encounters.ts); de rest gebeurt hier.
 import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
-import { startDeck, rewardOffers, MIN_DECK, type Offer } from "./deck";
+import { startDeck, rewardOffers, MIN_DECK, PLAN_CARDS, PLAN_RELICS, type Offer } from "./deck";
 import { RELICS } from "../zitting/relics";
 import { CARDS, effectText } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
@@ -412,6 +412,19 @@ function chapterActions(w: World, provId: string): ActionDef[] {
       : provId === "latium" ? [{ id: "c6zaak", label: "Je eerste echte zaak in Rome", detail: `Het Forum wacht. Na deze zaak staat de hele Republiek voor je open. ${free}`, kind: "rome" }] : [];
   }
   return [];
+}
+/** Voor testen (?debug=chapter=N): zet de wereld in hoofdstuk N met de stapel en vlaggen die een normale speler dan heeft. */
+export function proloogAt(w: World, n: number): World {
+  w.chapter = n;
+  if (n >= 3) { w.flags.c2les = true; gainSkill(w, w.player.lifestyle, 1, "Les"); }
+  if (n >= 4) ownDeck(w).push(...PLAN_CARDS.redenaar.slice(0, 2));
+  if (n >= 5) { w.player.loc = capitalOf(w); w.selected = w.player.loc; w.player.faam += 1; w.player.denarii -= 30; }
+  if (n >= 6) {
+    const d = ownDeck(w); d.push(...PLAN_CARDS.redenaar.slice(2, 4));
+    const i = d.findIndex((c) => !c.endsWith("+") && !!CARDS[c + "+"]); if (i >= 0) d[i] += "+";
+    (w.relics ??= []).push(PLAN_RELICS.redenaar[0]);
+  }
+  return w;
 }
 function startVrij(w: World) {
   w.chapter = 7; w.turn = 1; w.year = 75; w.used = {};
@@ -1274,7 +1287,13 @@ export function wreduce(prev: World, a: WAction): World {
       if (a.r.won && w.player.alive && proTag !== "c2") {
         // De beloning: de uitkomst verhuist naar het keuzescherm
         const lr = w.lastResult;
-        w.reward = { kind: e.kind, offers: rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
+        const offers = rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w));
+        // In de proloog bouw je je stapel sneller op: de plannen uit stap 3 en 5 leveren drie kaarten
+        if (proTag === "c3" || proTag === "c5") for (const o of offers) {
+          const extra = o.cards.length === 2 ? PLAN_CARDS[o.plan].find((id) => !deckOf(w).includes(id) && !o.cards.includes(id)) : undefined;
+          if (extra) o.cards.push(extra);
+        }
+        w.reward = { kind: e.kind, offers, title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
         w.lastResult = null;
       }
       if (e.source === "act") { if (!(e.kind === "trial" && e.role === "tutorial")) w.actions -= 1; w.phase = "turn"; }
