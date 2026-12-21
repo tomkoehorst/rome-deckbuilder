@@ -74,12 +74,24 @@ export const PROV_INFO: Record<string, { land: Landscape; goods: Good[]; note: s
 };
 
 // ---------- eigendommen en schenkingen ----------
-export type BuildKind = "tempel" | "aquaduct" | "theater";
-export const BUILDS: { id: BuildKind; name: string; cost: number; faam: number; detail: string }[] = [
-  { id: "tempel", name: "Een tempel", cost: 60, faam: 1, detail: "Gewijd aan de goden van de stad. +1 Faam." },
-  { id: "aquaduct", name: "Een aquaduct", cost: 100, faam: 2, detail: "Vers water uit de bergen. +2 Faam, de stad is je dankbaar." },
-  { id: "theater", name: "Een stenen theater", cost: 140, faam: 3, detail: "Iets wat Rome zelf nog niet heeft. +3 Faam, het volk houdt van je." },
+export type BuildKind = "tempel" | "aquaduct" | "theater" | "haven" | "markt" | "basiliek" | "bad";
+/** Elk gebouw geeft een kaart voor je stapel zolang het van jou is (`card`, zie logic.ts). */
+export const BUILDS: { id: BuildKind; name: string; cost: number; faam: number; detail: string; card: string; coast?: boolean }[] = [
+  { id: "tempel", name: "Een tempel", cost: 60, faam: 1, card: "b_tempel", detail: "Gewijd aan de goden van de stad. Kaart: Gunst van de goden." },
+  { id: "aquaduct", name: "Een aquaduct", cost: 100, faam: 2, card: "b_aquaduct", detail: "Vers water uit de bergen. Kaart: Water voor het volk." },
+  { id: "theater", name: "Een stenen theater", cost: 140, faam: 3, card: "b_theater", detail: "Iets wat Rome zelf nog niet heeft. Kaart: Spelen voor het volk." },
+  { id: "haven", name: "Een haven", cost: 90, faam: 1, card: "b_haven", coast: true, detail: "Kaden en pakhuizen aan zee. Kaart: Schepen uit het oosten." },
+  { id: "markt", name: "Een marktplein", cost: 70, faam: 1, card: "b_markt", detail: "Kooplieden zweren bij jouw naam. Kaart: Het marktplein." },
+  { id: "basiliek", name: "Een basiliek", cost: 110, faam: 2, card: "b_basiliek", detail: "Een rechtszaal met jouw naam. Kaart: De rechtszaal." },
+  { id: "bad", name: "Een badhuis", cost: 80, faam: 1, card: "b_bad", detail: "Politiek begint in het warme water. Kaart: Een gesprek in het bad." },
 ];
+export const GRID = 9; // 3 bij 3 vakjes per plek
+/** Eigenaar van een gebouw: "player" of een personage-id (na een overname of een rivaal die zelf bouwt). */
+export type Building = { prov: string; kind: BuildKind; slot: number; owner: string };
+export const buildDef = (k: BuildKind) => BUILDS.find((b) => b.id === k)!;
+export const myBuildings = (w: World) => w.buildings.filter((b) => b.owner === "player");
+export const buildingsIn = (w: World, prov: string) => w.buildings.filter((b) => b.prov === prov);
+export const freeSlot = (w: World, prov: string) => { const used = new Set(buildingsIn(w, prov).map((b) => b.slot)); for (let i = 0; i < GRID; i++) if (!used.has(i)) return i; return -1; };
 export const ESTATE_COST = 60;
 export const estateIncome = (prov: string) => 12 + (PROV_INFO[prov].goods.some((g) => g === "wijn" || g === "olijven" || g === "graan") ? 10 : 0);
 export const cityOf = (prov: string) => provDef(prov).city?.name;
@@ -150,7 +162,7 @@ export type World = {
   ending: { title: string; text: string; score: number } | null;
   used: Record<string, number>;   // acties die dit jaar al gebruikt zijn
   family: Kin[]; playerKin: string; kinSeq: number;
-  estates: string[]; patron: string[]; buildings: { prov: string; kind: BuildKind }[];
+  estates: string[]; patron: string[]; buildings: Building[];
   succession: { from: string; to: string; reason: string; inherit?: string[] } | null;
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
   deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
@@ -224,6 +236,7 @@ export function situationCards(w: World): string[] {
   const d: string[] = [];
   for (const f of friendIds(w)) { const c = charDef(f).card; if (c) d.push(c); }
   if (p.spouse && spouseOf(w)?.alive) d.push("huwelijk");
+  for (const k of new Set(myBuildings(w).map((b) => b.kind))) d.push(buildDef(k).card);
   if (p.office === "consul") d.push("fasces");
   else if (p.office) d.push("praetexta");
   d.push(...politicsCards(w));
@@ -358,9 +371,9 @@ export function actionsFor(w: World, provId: string): ActionDef[] {
       out.push({ id: "patron", label: `Beschermheer van ${city}`, cost: 30, kind: "prov",
         detail: `30 denarii aan feesten en gunsten. De stad kiest je tot patronus: +1 Faam, en haar burgers ${provDef(provId).kind === "italia" ? "stemmen voor je in Rome" : "en handelaren steunen je bij de ridders"}.`,
         disabled: w.patron.includes(provId) ? "Je bent al patronus" : p.denarii < 30 ? "Te weinig denarii" : used("patron") ? "Al gedaan dit jaar" : undefined });
-      const done = w.buildings.filter((b) => b.prov === provId).map((b) => b.kind);
-      out.push({ id: "build", label: `Een bouwwerk schenken aan ${city}`, kind: "prov", detail: "Een tempel, aquaduct of theater met jouw naam erop. Faam die blijft staan.",
-        disabled: done.length >= BUILDS.length ? "Alles al gebouwd" : used("build") ? "Al gedaan dit jaar" : p.denarii < 60 ? "Te weinig denarii" : undefined });
+      const full = freeSlot(w, provId) < 0, mineHere = buildingsIn(w, provId).filter((b) => b.owner === "player").map((b) => b.kind);
+      out.push({ id: "build", label: `Een gebouw neerzetten in ${city}`, kind: "prov", detail: "Kies een vakje op de plattegrond. Elk gebouw geeft een kaart voor je stapel, tot iemand de plek overneemt.",
+        disabled: full ? "De plattegrond is vol" : mineHere.length >= BUILDS.length ? "Alles al gebouwd" : used("build") ? "Al gedaan dit jaar" : p.denarii < 60 ? "Te weinig denarii" : undefined });
     }
   }
   // overal
@@ -646,6 +659,29 @@ function resolveBattle(w: World, e: Extract<Encounter, { kind: "battle" }>, t: T
   w.lastResult = { title: won ? `Overwinning op de ${e.enemy}` : `Nederlaag tegen de ${e.enemy}`, lines, good: won };
 }
 
+// ---------- gebouwen wisselen van eigenaar ----------
+/** Elk jaar neemt een machtige vijand soms een plek van je over, of bouwt een rivaal op een vrij vakje. */
+function buildingsYear(w: World) {
+  const foes = CHARS.filter((c) => w.chars[c.id].alive && (w.chars[c.id].rel < 0 || w.chars[c.id].infamia > 2) && w.chars[c.id].power >= 3);
+  if (foes.length === 0) return;
+  for (const b of myBuildings(w)) {
+    if (rnd(w) > 0.08) continue;
+    const f = foes[Math.floor(rnd(w) * foes.length)];
+    b.owner = f.id;
+    news(w, `${f.short} neemt ${buildDef(b.kind).name.toLowerCase()} in ${cityOf(b.prov)} van je over. Kaart "${cardName(buildDef(b.kind).card)}" is niet meer van jou.`, "bad", { prov: b.prov });
+  }
+  if (rnd(w) < 0.12) {
+    const f = foes[Math.floor(rnd(w) * foes.length)];
+    const loc = w.chars[f.id].loc;
+    if (cityOf(loc) && provDef(loc).kind !== "vrij" && freeSlot(w, loc) >= 0) {
+      const ok = BUILDS.filter((b) => !b.coast || PROV_INFO[loc]?.land === "kust");
+      const k = ok[Math.floor(rnd(w) * ok.length)];
+      w.buildings.push({ prov: loc, kind: k.id, slot: freeSlot(w, loc), owner: f.id });
+      news(w, `${f.short} laat ${k.name.toLowerCase()} bouwen in ${cityOf(loc)}.`, "note", { prov: loc });
+    }
+  }
+}
+
 // ---------- einde van het jaar: de wereld leeft ----------
 function endYear(w: World) {
   const p = w.player;
@@ -656,6 +692,7 @@ function endYear(w: World) {
   // leefstijl
   p.xp += 1;
   if (p.xp >= 2) { p.xp = 0; gainSkill(w, p.lifestyle, 1, "Je leefstijl werpt vrucht af"); }
+  buildingsYear(w);
   // Familie
   familyYear(w);
   // Facties en deugden
@@ -740,7 +777,7 @@ function endYear(w: World) {
 export function score(w: World) {
   const p = w.player;
   const off = p.was.includes("consul") ? 6 : p.was.includes("praetor") ? 3 : p.was.includes("quaestor") ? 1 : 0;
-  return p.faam * 2 + off * 3 + p.laws.length * 3 + p.conquests.length * 4 + p.victories * 2 - p.infamia * 2 + dynastyScore(w) + w.buildings.length * 2 + w.estates.length + politicsScore(w);
+  return p.faam * 2 + off * 3 + p.laws.length * 3 + p.conquests.length * 4 + p.victories * 2 - p.infamia * 2 + dynastyScore(w) + myBuildings(w).length * 2 + w.estates.length + politicsScore(w);
 }
 
 // ---------- de crisis van 49 ----------
@@ -965,12 +1002,29 @@ export function wreduce(prev: World, a: WAction): World {
         case "estate": p.denarii -= ESTATE_COST; w.estates.push(p.loc); lines.push(`Je koopt een villa in ${provDef(p.loc).name}. Vanaf nu +${estateIncome(p.loc)} denarii per beurt.`); news(w, `Je koopt een landgoed in ${provDef(p.loc).name}.`, "good", { prov: p.loc }); break;
         case "patron": p.denarii -= 30; w.patron.push(p.loc); p.faam += 1; lines.push(`${cityOf(p.loc)} kiest je tot patronus. +1 Faam.`); news(w, `${cityOf(p.loc)} kiest je tot beschermheer.`, "good", { prov: p.loc }); break;
         case "build": {
-          const b = BUILDS.find((x) => x.id === a.choice);
-          if (!b || p.denarii < b.cost || w.buildings.some((x) => x.prov === p.loc && x.kind === b.id)) return prev;
-          p.denarii -= b.cost; p.faam += b.faam; w.buildings.push({ prov: p.loc, kind: b.id });
+          const [what, slotStr] = String(a.choice ?? "").split(":");
+          const here = buildingsIn(w, p.loc);
+          // Terugkopen van een plek die een rivaal heeft overgenomen: 1,5 keer de prijs
+          if (what === "reclaim") {
+            const bl = here.find((x) => x.slot === Number(slotStr) && x.owner !== "player");
+            if (!bl) return prev;
+            const price = Math.round(buildDef(bl.kind).cost * 1.5);
+            if (p.denarii < price) return prev;
+            const old = charDef(bl.owner).short;
+            p.denarii -= price; bl.owner = "player"; p.faam += 1;
+            lines.push(`Je koopt ${buildDef(bl.kind).name.toLowerCase()} in ${cityOf(p.loc)} terug van ${old}. De kaart is weer van jou.`);
+            news(w, `Je wint ${buildDef(bl.kind).name.toLowerCase()} in ${cityOf(p.loc)} terug van ${old}.`, "good", { prov: p.loc });
+            break;
+          }
+          const b = BUILDS.find((x) => x.id === what);
+          const slot = slotStr === undefined ? freeSlot(w, p.loc) : Number(slotStr);
+          if (!b || p.denarii < b.cost || slot < 0 || slot >= GRID || here.some((x) => x.slot === slot)) return prev;
+          if (here.some((x) => x.kind === b.id && x.owner === "player")) return prev;
+          if (b.coast && PROV_INFO[p.loc]?.land !== "kust") return prev;
+          p.denarii -= b.cost; p.faam += b.faam; w.buildings.push({ prov: p.loc, kind: b.id, slot, owner: "player" });
           if (b.id === "theater") p.factio = clamp(p.factio + 1, -3, 3);
-          addVirtue(w, b.id === "tempel" ? "pietas" : b.id === "aquaduct" ? "dignitas" : "gloria", 1, lines);
-          lines.push(`${b.name} in ${cityOf(p.loc)} draagt voortaan jouw naam. +${b.faam} Faam.`); news(w, `Je schenkt ${cityOf(p.loc)} ${b.name.toLowerCase()}.`, "good", { prov: p.loc });
+          addVirtue(w, b.id === "tempel" ? "pietas" : b.id === "aquaduct" || b.id === "basiliek" ? "dignitas" : "gloria", 1, lines);
+          lines.push(`${b.name} in ${cityOf(p.loc)} draagt voortaan jouw naam. +${b.faam} Faam. Nieuwe kaart in je stapel: ${cardName(b.card)}.`); news(w, `Je zet ${b.name.toLowerCase()} neer in ${cityOf(p.loc)}.`, "good", { prov: p.loc });
           break;
         }
         case "athens": { const sk = (SKILLS.find((x) => x.id === a.choice)?.id ?? "spreken") as Skill; p.denarii -= 25; gainSkill(w, sk, 1, "Athene"); lines.push("Je studeert bij de filosofen van de Academie."); break; }

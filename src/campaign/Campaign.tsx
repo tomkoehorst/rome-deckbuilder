@@ -6,7 +6,7 @@ import { CARDS, effectText, isUpgraded, newGame, reduce, type Action, type State
 import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, type Option, type Pro } from "../zitting/proloog";
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
-  ACTIONS, BUILDS, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
+  ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TACTICS, TURNS, FAAM_NEEDED,
   actionsFor, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
@@ -172,7 +172,7 @@ function mapState(w: World, mode: MapMode): MapState {
   }
   const sites: MapState["sites"] = [
     ...w.estates.map((e) => ({ id: `villa:${e}`, kind: "villa" as const, prov: e })),
-    ...w.buildings.map((b) => ({ id: `${b.kind}:${b.prov}`, kind: b.kind, prov: b.prov })),
+    ...w.buildings.map((b) => ({ id: `${b.kind}:${b.prov}:${b.owner}`, kind: b.kind, prov: b.prov, color: b.owner === "player" ? undefined : FCOL[charDef(b.owner).faction] })),
   ];
   return { provs, selected: w.selected, markers, mode, sites, patron: w.patron };
 }
@@ -292,6 +292,45 @@ function RelMeter({ rel }: { rel: number }) {
   );
 }
 
+
+const BUILD_ICON: Record<string, string> = { tempel: "⛩", aquaduct: "≋", theater: "◠", haven: "⚓", markt: "⛺", basiliek: "▤", bad: "♨" };
+/** De plattegrond van een plek: 3 bij 3 vakjes. Hier zet je gebouwen neer die kaarten geven. */
+function Plattegrond({ w, prov, d }: { w: World; prov: string; d: (a: Act) => void }) {
+  const [pick, setPick] = useState<number | null>(null);
+  const p = w.player, here = p.loc === prov && w.phase === "turn" && w.actions > 0 && w.provs[prov].owner === "rome";
+  const list = buildingsIn(w, prov);
+  const act = (choice: string) => { setPick(null); d({ t: "W", a: { t: "ACT", id: "build", choice } }); };
+  const usedBuild = (w.used["build"] ?? 0) > 0;
+  return (
+    <div className="mt-3">
+      <p className="text-xs font-semibold text-mute">Plattegrond van {cityOf(prov)}{list.length === 0 ? " (nog leeg)" : ""}</p>
+      <div className="mt-1 grid w-36 grid-cols-3 gap-1" role="grid" aria-label={`Plattegrond van ${cityOf(prov)}`}>
+        {Array.from({ length: GRID }, (_, i) => {
+          const b = list.find((x) => x.slot === i);
+          if (b) {
+            const mine = b.owner === "player", def = buildDef(b.kind), price = Math.round(def.cost * 1.5);
+            const canReclaim = !mine && here && !usedBuild && p.denarii >= price;
+            return (
+              <button key={i} className={`flex aspect-square items-center justify-center rounded-lg border-2 text-lg ${mine ? "border-ink bg-butter" : "border-stone bg-lav"}`}
+                title={`${def.name}${mine ? " (van jou)" : ` (van ${charDef(b.owner).short}${canReclaim ? `, terugkopen ${price} denarii` : ""})`}`}
+                onClick={() => { if (canReclaim) act(`reclaim:${i}`); }} aria-label={def.name}>{BUILD_ICON[b.kind]}</button>
+            );
+          }
+          return <button key={i} className="aspect-square rounded-lg border-2 border-dashed border-stone text-mute disabled:opacity-40" disabled={!here || usedBuild} onClick={() => setPick(pick === i ? null : i)} aria-label="Leeg vakje">+</button>;
+        })}
+      </div>
+      {pick !== null && (
+        <ul className="mt-2 grid gap-1 text-sm">
+          {BUILDS.map((b) => {
+            const off = list.some((x) => x.kind === b.id && x.owner === "player") ? "Staat er al" : b.coast && PROV_INFO[prov]?.land !== "kust" ? "Alleen aan de kust" : p.denarii < b.cost ? `${b.cost} denarii nodig` : undefined;
+            return <li key={b.id}><button className="w-full rounded-xl bg-bg p-2 text-left disabled:opacity-50" disabled={!!off} onClick={() => act(`${b.id}:${pick}`)}><b>{BUILD_ICON[b.id]} {b.name}</b> · {b.cost} denarii<span className="block text-xs text-mute">{off ?? b.detail}</span></button></li>;
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------- panelen ----------
 function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void }) {
   const [open, setOpen] = useState(false);
@@ -304,7 +343,7 @@ function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void
     : a.id === "prosecute" ? CHARS.filter((c) => canProsecute(w, c.id)).map((c) => ({ key: c.id, label: c.short, detail: `Infamia ${w.chars[c.id].infamia} · macht ${w.chars[c.id].power}`, go: () => act({ id: "prosecute", target: c.id }) }))
     : a.id === "network" ? CHARS.filter((c) => w.chars[c.id].alive).map((c) => ({ key: c.id, label: c.short, detail: `relatie ${w.chars[c.id].rel > 0 ? "+" : ""}${w.chars[c.id].rel}`, go: () => act({ id: "network", target: c.id }), off: w.chars[c.id].rel >= 3 ? "al je beste vriend" : undefined }))
     : a.id === "build" ? BUILDS.map((b) => ({ key: b.id, label: `${b.name} · ${b.cost} denarii`, detail: `${b.detail} +${b.faam} Faam.`, go: () => act({ id: "build", choice: b.id }),
-      off: w.buildings.some((x) => x.prov === p.loc && x.kind === b.id) ? "Staat er al" : p.denarii < b.cost ? `Te weinig denarii (${b.cost} nodig)` : undefined }))
+      off: w.buildings.some((x) => x.prov === p.loc && x.kind === b.id && x.owner === "player") ? "Staat er al" : b.coast && PROV_INFO[p.loc]?.land !== "kust" ? "Alleen aan de kust" : p.denarii < b.cost ? `Te weinig denarii (${b.cost} nodig)` : undefined }))
     : a.id === "athens" ? SKILLS.map((sk) => ({ key: sk.id, label: sk.name, detail: `Nu ${p.skills[sk.id]} van ${SKILL_MAX}`, go: () => act({ id: "athens", choice: sk.id }), off: p.skills[sk.id] >= SKILL_MAX ? "Al op het hoogste niveau" : undefined }))
     : a.id === "marry" ? [
       ...brideOptions(w).map((c) => ({ key: c.id, label: `${c.daughter}, dochter van ${c.short}`, detail: `${FACTION_LABEL[c.faction]} · ${c.short} wordt je schoonvader (+2 relatie)`, go: () => act({ id: "marry", choice: c.id }) })),
@@ -370,9 +409,10 @@ function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void
             {PROV_INFO[id].goods.map((g) => <Tag key={g} tone="bg-butter">{g}</Tag>)}
           </div>
           <p className="mt-1.5 text-mute">{PROV_INFO[id].note}</p>
-          {(w.estates.includes(id) || w.patron.includes(id) || w.buildings.some((b) => b.prov === id)) && (
-            <p className="mt-1.5 font-semibold">Van jou: {[w.estates.includes(id) && "een landgoed", w.patron.includes(id) && "beschermheer van de stad", ...w.buildings.filter((b) => b.prov === id).map((b) => BUILDS.find((x) => x.id === b.kind)!.name.toLowerCase())].filter(Boolean).join(", ")}</p>
+          {(w.estates.includes(id) || w.patron.includes(id) || w.buildings.some((b) => b.prov === id && b.owner === "player")) && (
+            <p className="mt-1.5 font-semibold">Van jou: {[w.estates.includes(id) && "een landgoed", w.patron.includes(id) && "beschermheer van de stad", ...w.buildings.filter((b) => b.prov === id && b.owner === "player").map((b) => BUILDS.find((x) => x.id === b.kind)!.name.toLowerCase())].filter(Boolean).join(", ")}</p>
           )}
+          {cityOf(id) && <Plattegrond w={w} prov={id} d={d} />}
         </div>
       )}
       {id === "latium" && (

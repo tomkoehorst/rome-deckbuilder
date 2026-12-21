@@ -1,7 +1,7 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
-import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, friendIds, enemyIds, type Encounter, type World } from "./world";
+import { CHARS, LAWS, OFFICE_LABEL, charDef, provDef, deckOf, myBuildings, friendIds, enemyIds, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
@@ -125,8 +125,8 @@ function buildBase(w: World, e: Encounter): Built {
     platteland: Math.min(2, w.estates.filter(it).length),
     midden: Math.min(2, w.patron.filter(it).length),
     eqcent: Math.min(1, w.patron.filter((x) => !it(x)).length),
-    twijfelaars: w.buildings.some((b) => b.kind === "theater") ? 1 : 0,
-    klasse1: w.buildings.length >= 3 ? 1 : 0,
+    twijfelaars: myBuildings(w).some((b) => b.kind === "theater") ? 1 : 0,
+    klasse1: myBuildings(w).length >= 3 ? 1 : 0,
   });
   const sc: Scenario = {
     id: "verkiezing", title: `Verkiezing: ${OFFICE_LABEL[e.office]}`, place: `Campus Martius, ${w.year} v.Chr. · Jij tegen ${foe.short}`,
