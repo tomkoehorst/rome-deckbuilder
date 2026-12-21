@@ -1,5 +1,6 @@
 declare const process: { env: Record<string, string | undefined> };
-import { newWorld, wreduce, actionsFor, LAWS, CHARS, TACTICS, canUpgrade, type World } from "../src/campaign/world";
+import { newWorld, wreduce, actionsFor, LAWS, CHARS, TACTICS, canUpgrade, deckOf, type World } from "../src/campaign/world";
+import { planCount, type Offer } from "../src/campaign/deck";
 import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
 
@@ -32,19 +33,22 @@ function playZitting(st: State, _r: () => number): State {
 // Beloning na een overwinning. MODE=skip slaat alles over (zoals vroeger), MODE=pick kiest alleen,
 // standaard kiest de bot een kaart en verbetert er daarna een.
 const MODE = process.env.MODE ?? "full";
-const worth = (id: string) => { const c = CARDS[id]; const z = c.zaal; return (z.sway ?? 0) * 2 + (z.swayAppeal ?? 0) * 4 + (z.pledge ?? 0) * 1.5 + (z.draw ?? 0) + (z.ap ?? 0) * 1.5 + (z.cancel ? 2 : 0) - c.cost + (id.endsWith("+") ? 1 : 0); };
+const worth = (id: string) => { const c = CARDS[id]; const z = c.zaal; return (z.sway ?? 0) * 2 + (z.swayAppeal ?? 0) * 4 + (z.pledge ?? 0) * 1.5 + (z.draw ?? 0) + (z.ap ?? 0) * 1.5 + (z.cancel ? 2 : 0) - c.cost + (id.endsWith("+") ? 1 : 0) + (z.swayPerScandal ?? 0) * 1.5 + (z.swayPerPlayed ?? 0) * 2 + (z.swayPerDenarii ?? 0) * 2 + (z.cashPledge ?? 0) * 2 + (z.swayAll ?? 0) * 4 + (z.pledgeLeaning ?? 0) * 3; };
 function rewardChoice(w: World): any {
   if (MODE === "skip") return { t: "REWARD", card: null };
-  const card = [...w.reward!.options].sort((a, b) => worth(b) - worth(a))[0];
-  if (MODE === "pick") return { t: "REWARD", card };
-  const deck = [...w.deck, card];
+  // De bot kiest het bouwplan waar hij al het meest in heeft zitten, en anders het plan met de beste kaarten
+  const deck0 = deckOf(w);
+  const score = (o: Offer) => planCount(deck0, o.plan) * 3 + o.cards.reduce((n, id) => n + worth(id), 0) + (o.relic ? 8 : 0);
+  const offer = w.reward!.offers.map((o, i) => ({ i, v: score(o) })).sort((a, b) => b.v - a.v)[0].i;
+  if (MODE === "pick") return { t: "REWARD", offer };
+  const deck = [...w.deck, ...w.reward!.offers[offer].cards];
   let best = -1, bv = -1;
   deck.forEach((id, i) => { if (canUpgrade(id) && worth(id) > bv) { bv = worth(id); best = i; } });
-  if (best >= 0 && w.player.denarii >= 30 + 40) return { t: "REWARD", card, edit: { op: "upgrade", index: best } };
+  if (best >= 0 && w.player.denarii >= 30 + 40) return { t: "REWARD", offer, edit: { op: "upgrade", index: best } };
   // anders: schrap een zwakke basiskaart zolang de stapel groot genoeg is
   const weak = deck.findIndex((id) => id === "captatio" || id === "ars");
-  if (deck.length > 12 && weak >= 0) return { t: "REWARD", card, edit: { op: "remove", index: weak } };
-  return { t: "REWARD", card };
+  if (deck.length > 12 && weak >= 0) return { t: "REWARD", offer, edit: { op: "remove", index: weak } };
+  return { t: "REWARD", offer };
 }
 
 const stats: Record<string, number> = {};
