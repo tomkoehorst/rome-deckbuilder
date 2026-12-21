@@ -65,7 +65,8 @@ for (let i = 0; i < N; i++) {
   let seed = i * 977 + 5;
   const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   let w: World = newWorld(i + 1, { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 0, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 50, lifestyle: (["spreken", "krijg", "recht"] as const)[i % 3], factio: [-1, 0, 1][i % 3], lean: {} });
-  if (process.env.NOLEER) w.leerweg = 9;
+  if (process.env.NOLEER) { w.leerweg = 9; w.chapter = 7; w.player.loc = "latium"; w.selected = "latium"; }
+  let proEnc = 0, proAct = 0, proLoss = 0;
   let guard = 0;
   while (w.phase !== "end" && guard++ < 400) {
     if (w.reward) { w = wreduce(w, rewardChoice(w)); continue; }
@@ -76,8 +77,9 @@ for (let i = 0; i < N; i++) {
       const e = w.encounter!;
       if (e.kind === "trial" && e.role === "demo") { w = wreduce(w, { t: "RESOLVE", r: { won: true, scandal: 0, margin: 30 } }); continue; }
       const b = buildEncounter(w, e);
+      const pro = w.chapter != null && w.chapter < 7;
       const z = playZitting(newGame(i * 31 + guard, b.setup), r);
-      enc++; if (z.result!.won) wins++;
+      if (pro) { proEnc++; if (!z.result!.won) proLoss++; } else { enc++; if (z.result!.won) wins++; }
       stats[e.kind + ":" + (z.result!.won ? "w" : "l")] = (stats[e.kind + ":" + (z.result!.won ? "w" : "l")] ?? 0) + 1;
       const res = { won: z.result!.won, scandal: z.scandal, margin: z.result!.you - z.result!.cato };
       w = wreduce(w, e.kind === "battle" ? { t: "BATTLE", r: res } : { t: "RESOLVE", r: res });
@@ -95,11 +97,14 @@ for (let i = 0; i < N; i++) {
       if (!a) { w = wreduce(w, { t: "END_TURN" }); continue; }
       const target = a.id === "network" ? CHARS.filter((c) => w.chars[c.id].alive).sort((x, y) => w.chars[y.id].rel - w.chars[x.id].rel)[0]?.id : a.target;
       const choice = a.id === "law" ? LAWS.find((l) => !w.player.laws.includes(l.id))?.id : a.id === "marry" ? "ridder" : a.id === "build" ? BUILDS.find((b) => !w.buildings.some((x) => x.prov === w.player.loc && x.kind === b.id && x.owner === "player") && (!b.coast || PROV_INFO[w.player.loc]?.land === "kust"))?.id : a.id === "x" ? "tempel" : a.id === "athens" ? "spreken" : undefined;
+      if (w.chapter != null && w.chapter < 7) proAct++;
       const n = wreduce(w, { t: "ACT", id: a.id, target, choice });
       if (n === w) { w = wreduce(w, { t: "END_TURN" }); continue; }
       w = n;
     }
   }
+  stats.proEnc = (stats.proEnc ?? 0) + proEnc / N; stats.proAct = (stats.proAct ?? 0) + proAct / N; stats.proLoss = (stats.proLoss ?? 0) + proLoss / N;
+  if (w.chapter != null && w.chapter < 7) stats["blijft@ch" + w.chapter] = (stats["blijft@ch" + w.chapter] ?? 0) + 1;
   if (guard >= 400) stats.stuck = (stats.stuck ?? 0) + 1;
   const end = w.ending?.title ?? "?";
   stats["end:" + end] = (stats["end:" + end] ?? 0) + 1;

@@ -1,7 +1,7 @@
 // Zet een moment uit de campagne om in een speelbare zitting (senaat, proces of verkiezing).
 import { PREP_POOL, START_GROUPS, TRIAL, type Group, type Power, type Scenario, type Setup } from "../zitting/logic";
 import { trialSetup } from "../zitting/proloog";
-import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, type Encounter, type World } from "./world";
+import { CHARS, LAWS, armyStrength, OFFICE_LABEL, charDef, provDef, deckOf, relicsOf, myBuildings, friendIds, enemyIds, inProloog, HOMES, tries, type Encounter, type World } from "./world";
 import { partyLean, politicsSenate } from "./politics";
 
 const foeTitle = (id: string) => {
@@ -50,8 +50,18 @@ function buildBase(w: World, e: Encounter): Built {
   }
   if (e.kind === "trial" && e.role === "tutorial") {
     const s = trialSetup();
-    s.deck = [...s.deck];
-    return { setup: s, hints: true };
+    const tag = e.claim ?? "c2";
+    if (tag === "c2" || !inProloog(w)) { s.deck = [...s.deck]; return { setup: s, hints: true }; }
+    // Hoofdstuk 3 tot 6: je speelt met je eigen stapel; elke mislukte poging maakt de tegenstander zwakker
+    const town = w.home?.town ?? "je stad", cap = provDef(HOMES.find((h) => h.prov === w.home?.prov)?.capital ?? "umbria").city?.name ?? "de hoofdstad";
+    const easy = tries(w, tag);
+    const base = tag === "c3" ? { speech: 3, final: 4, second: 1, secondFrom: 3, glare: 1 } : tag === "c5" ? { speech: 4, final: 5, second: 2, secondFrom: 2, glare: 2 } : { speech: 5, final: 6, second: 2, secondFrom: 2, glare: 2 };
+    const pw: Power = { ...base, speech: Math.max(1, base.speech - easy), final: Math.max(2, base.final - easy), filibuster: false };
+    const title = tag === "c3" ? `De gemeenteraad van ${town}` : tag === "c5" ? `Proces in ${cap}` : "Je eerste zaak in Rome";
+    const place = tag === "c3" ? `${town}, 75 v.Chr. · De raad stemt over jouw voorstel` : tag === "c5" ? `${cap}, 75 v.Chr. · Je verdedigt een cliënt` : "Forum Romanum, 75 v.Chr. · Je eerste echte zaak";
+    s.scenario = { ...s.scenario, title, place, intro: place, power: pw };
+    s.deck = deck; s.relics = relicsOf(w); s.denarii = Math.max(0, p.denarii);
+    return { setup: s, hints: tag !== "c6" };
   }
   if (e.kind === "senate") {
     const law = LAWS.find((l) => l.id === e.law);

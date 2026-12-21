@@ -176,6 +176,8 @@ export type World = {
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
   deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
   reward: Reward | null;          // keuze na een gewonnen confrontatie
+  chapter?: number;               // begeleide proloog: 1 tot 6 = nobody in de provincie op weg naar Rome, 7 = vrij spel. Ontbreekt in oude spellen.
+  home?: { town: string; prov: string };
   leerweg?: number;               // RPG-opbouw: 0 = loop mee met je leraar, 1 = je eerste zaak, 2 = vrij. Ontbreekt in oude spellen (alles vrij).
   relics?: string[];              // relics die je als beloning won (relics van ambt, vrienden en gebouwen komen uit relicsOf)
   pol?: Politics;                 // facties, deugden, beloften, keerpunten en vetes (zie politics.ts)
@@ -202,6 +204,7 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 export type Start = { name: string; origin: string; skills: Record<Skill, number>; denarii: number; lifestyle: Skill; factio: number; lean: Record<string, number> };
 
 export function newWorld(seed: number, st: Start): World {
+  const home = HOMES[(seed >>> 0) % HOMES.length];
   const chars: Record<string, CharState> = {};
   for (const c of CHARS) {
     const rel = c.faction === "opt" ? (st.factio < 0 ? 1 : st.factio > 0 ? -1 : 0) : c.faction === "pop" ? (st.factio > 0 ? 1 : st.factio < 0 ? -1 : 0) : 0;
@@ -216,18 +219,19 @@ export function newWorld(seed: number, st: Start): World {
     v: 1, seed, rng: seed >>> 0, turn: 1, year: 75, phase: "turn", actions: ACTIONS,
     player: {
       name: st.name, origin: st.origin, born: 100, skills: { ...st.skills }, lifestyle: st.lifestyle, xp: 0,
-      denarii: st.denarii, faam: 0, infamia: 0, factio: st.factio, office: null, termEnd: 0, was: [], loc: "latium",
+      denarii: st.denarii, faam: 0, infamia: 0, factio: st.factio, office: null, termEnd: 0, was: [], loc: home.prov,
       spouse: null, spouseOf: null, laws: [], conquests: [], victories: 0, alive: true,
     },
-    chars, provs, event: null, queue: [], leerweg: 0, encounter: null, lastResult: null,
+    chars, provs, event: null, queue: [], leerweg: 2, chapter: 1, home, encounter: null, lastResult: null,
     news: [{ year: 75, text: "75 v.Chr. Je bent 25 en staat aan het begin van je loopbaan. Pompeius strijdt in Hispania, Crassus is de rijkste man van Rome.", tone: "note" }],
-    flags: {}, tension: 0, selected: "latium", ending: null, used: {},
+    flags: {}, tension: 0, selected: home.prov, ending: null, used: {},
     family: [], playerKin: "", kinSeq: 0, estates: [], patron: [], buildings: [], succession: null,
     deck: startDeck(st.skills), reward: null,
   };
   initFamily(w, st.name, st.origin);
   initPolitics(w, st.origin, st.factio);
-  startTurn(w);
+  w.news = [{ year: 75, text: `75 v.Chr. Je bent een nobody uit ${home.town}. Rome is ver weg, maar iedereen begint ergens.`, tone: "note" }];
+  w.actions = ACTIONS;
   return w;
 }
 
@@ -367,6 +371,66 @@ export type ActionDef = { id: string; label: string; detail: string; cost?: numb
 export const canTravel = (w: World) => w.player.office !== "propraetor" && w.player.office !== "proconsul";
 export const overSea = (a: string, b: string) => [a, b].some((x) => provDef(x).kind === "provincia" && x !== "cisalpina");
 
+/** De begeleide proloog: je begint als nobody in een klein stadje en bereikt in zes stappen Rome. */
+export const HOMES = [
+  { town: "Arretium", prov: "etruria", capital: "umbria" },
+  { town: "Asculum", prov: "umbria", capital: "etruria" },
+  { town: "Capua", prov: "campania", capital: "apulia" },
+];
+export const inProloog = (w: World) => w.chapter != null && w.chapter < 7;
+const capitalOf = (w: World) => HOMES.find((h) => h.prov === w.home?.prov)?.capital ?? "umbria";
+const capName = (w: World) => provDef(capitalOf(w)).city?.name ?? provDef(capitalOf(w)).name;
+export const tries = (w: World, tag: string) => ["1", "2", "3"].filter((n) => w.flags[`try:${tag}:${n}`]).length;
+export const CHAPTER_GOAL: Record<number, (w: World) => { title: string; goal: string }> = {
+  1: (w) => ({ title: `1. Het landgoed in ${w.home?.town}`, goal: "Help je oom met het grensgeschil. Je leraar speelt voor, jij kijkt mee." }),
+  2: () => ({ title: "2. De redenaarsles", goal: "Volg de les en verdedig daarna je buurman voor de rechter." }),
+  3: (w) => ({ title: `3. De gemeenteraad van ${w.home?.town}`, goal: "Win de raad voor je en kies je eerste bouwplan." }),
+  4: (w) => ({ title: "4. Reizen en een beschermheer", goal: `Reis naar ${capName(w)} en vind een beschermheer. Eerlijk of met een gunst: dat kies jij.` }),
+  5: (w) => ({ title: `5. Het proces in ${capName(w)}`, goal: "Verdedig een cliënt in de regiohoofdstad. Let op Interrupties." }),
+  6: () => ({ title: "6. Rome", goal: "Reis naar Rome en win daar je eerste echte zaak." }),
+};
+function chapterActions(w: World, provId: string): ActionDef[] {
+  const p = w.player, here = p.loc === provId;
+  if (!here) return [];
+  const ch = w.chapter!;
+  const home = w.home!.prov, cap = capitalOf(w);
+  const free = "Kost geen actie.";
+  switch (ch) {
+    case 1: return provId === home ? [{ id: "c1", label: "Help je oom met het grensgeschil", detail: `Je leraar ${LEERWEG_LERAAR} speelt de zaak voor; jij kijkt mee en leert. ${free}`, kind: "prov" }] : [];
+    case 2: return provId === home ? [
+      { id: "c2les", label: "Volg de redenaarsles", detail: `Je leert een eerste kaart voor je stapel. ${free}`, kind: "prov", disabled: w.flags.c2les ? "Les gevolgd" : undefined },
+      { id: "c2zaak", label: "Verdedig je buurman", detail: `Je eerste eigen zaak, met tips onderweg. ${free}`, kind: "prov", disabled: !w.flags.c2les ? "Volg eerst de les" : undefined }] : [];
+    case 3: return provId === home ? [{ id: "c3raad", label: `Win de gemeenteraad van ${w.home!.town}`, detail: `Een debat met de raadsleden. Winst: je kiest een bouwplan. ${free}`, kind: "prov" }] : [];
+    case 4: return provId === home ? [{ id: "c4reis", label: `Reis naar ${capName(w)}`, detail: `De regiohoofdstad, met een beschermheer die je verder helpt. ${free}`, kind: "prov" }]
+      : provId === cap ? [
+        { id: "c4eerlijk", label: "Vraag een eerlijke beschermheer", detail: "Kost 30 denarii. +1 Faam en geen risico.", kind: "prov", cost: 30, disabled: p.denarii < 30 ? "Te weinig denarii" : undefined },
+        { id: "c4gunst", label: "Neem de gunst van een twijfelachtige beschermheer", detail: "Gratis en machtig, maar het kost je Infamia. Je stapel krijgt een kaart met een wandelgangkant (risico op Schandaal).", kind: "prov" }] : [];
+    case 5: return provId === cap ? [{ id: "c5proces", label: `Verdedig je cliënt in ${capName(w)}`, detail: `Een proces met Interrupties. Winst: tweede bouwplan en een verbeterde kaart. ${free}`, kind: "prov" }] : [];
+    case 6: return provId === cap ? [{ id: "c6reis", label: "Reis naar Rome", detail: `Je bent klaar voor de hoofdstad. ${free}`, kind: "prov" }]
+      : provId === "latium" ? [{ id: "c6zaak", label: "Je eerste echte zaak in Rome", detail: `Het Forum wacht. Na deze zaak staat de hele Republiek voor je open. ${free}`, kind: "rome" }] : [];
+  }
+  return [];
+}
+function startVrij(w: World) {
+  w.chapter = 7; w.turn = 1; w.year = 75; w.used = {};
+  w.news.push({ year: 75, text: "Je bent in Rome. De Republiek staat voor je open.", tone: "good" });
+  w.actions = ACTIONS;
+}
+/** Na een zaak in de proloog: naar het volgende hoofdstuk, of nog een keer proberen met een zwakkere tegenstander. */
+function chapterAfter(w: World, tag: string, won: boolean) {
+  const lines: string[] = [];
+  if (!won) {
+    w.flags[`try:${tag}:${tries(w, tag) + 1}`] = true;
+    w.lastResult = { title: "Dit ging niet goed", lines: ["Bekijk de terugblik en probeer het nog eens: je tegenstander is nu iets zwakker."], good: false };
+    return;
+  }
+  const next: Record<string, number> = { c2: 3, c3: 4, c5: 6, c6: 7 };
+  const n = next[tag];
+  if (n === 7) { lines.push("Je eerste echte zaak in Rome is gewonnen. Nu begint je loopbaan."); startVrij(w); }
+  else { w.chapter = n; lines.push(`Volgende stap: ${CHAPTER_GOAL[n](w).title}.`); }
+  w.lastResult = { title: "Gewonnen", lines, good: true };
+}
+
 /** De leerweg: je begint met één keuze en elke stap ontsluit meer. */
 export const LEERWEG_LERAAR = "Quintus Mucius Scaevola";
 export function unlockLevel(w: World): number {
@@ -379,6 +443,7 @@ export function unlockLevel(w: World): number {
 }
 const UNLOCKED: Record<number, string[]> = { 2: ["study", "network"], 3: ["study", "network", "election", "games", "estate", "none"] };
 export function unlockNote(w: World): string | null {
+  if (inProloog(w)) return CHAPTER_GOAL[w.chapter!](w).goal;
   switch (unlockLevel(w)) {
     case 0: return "Je bent nieuw in Rome. Loop eerst mee met je leraar: hij speelt een zitting, jij kijkt en leert. Daarna komen er stap voor stap meer keuzes bij.";
     case 1: return "Je hebt gezien hoe het werkt. Nu verdedig je zelf je eerste zaak, met tips onderweg.";
@@ -389,6 +454,7 @@ export function unlockNote(w: World): string | null {
 }
 
 export function actionsFor(w: World, provId: string): ActionDef[] {
+  if (inProloog(w)) return chapterActions(w, provId);
   const lv = unlockLevel(w);
   if (lv === 0 || lv === 1) {
     if (provId !== "latium") return [];
@@ -1072,7 +1138,7 @@ export function wreduce(prev: World, a: WAction): World {
     }
     case "ACT": {
       if (w.phase !== "turn" || w.actions <= 0 || w.reward) return prev;
-      const at = ["govern", "campaign", "bandits", "estate", "patron", "build", "athens"].includes(a.id) ? p.loc : a.id === "network" || a.id === "study" ? w.selected : a.id === "travel" ? a.target ?? "" : "latium";
+      const at = inProloog(w) ? p.loc : ["govern", "campaign", "bandits", "estate", "patron", "build", "athens"].includes(a.id) ? p.loc : a.id === "network" || a.id === "study" ? w.selected : a.id === "travel" ? a.target ?? "" : "latium";
       if (!w.provs[at]) return prev;
       const list = actionsFor(w, at);
       const def = list.find((x) => x.id === a.id && (!x.target || x.target === a.target));
@@ -1080,6 +1146,15 @@ export function wreduce(prev: World, a: WAction): World {
       w.used[a.id] = (w.used[a.id] ?? 0) + 1;
       const lines: string[] = [];
       switch (a.id) {
+        case "c1": w.encounter = { kind: "trial", role: "demo", who: "publius", source: "act" }; w.phase = "encounter"; break;
+        case "c2les": { w.flags.c2les = true; gainSkill(w, p.lifestyle, 1, "Je leert van je leraar"); lines.push("Je stapel groeit met een kaart."); break; }
+        case "c2zaak": case "c3raad": case "c5proces": case "c6zaak":
+          w.encounter = { kind: "trial", role: "tutorial", who: "publius", source: "act", claim: a.id === "c2zaak" ? "c2" : a.id === "c3raad" ? "c3" : a.id === "c5proces" ? "c5" : "c6" };
+          w.phase = "encounter"; break;
+        case "c4reis": p.loc = capitalOf(w); w.selected = p.loc; lines.push(`Je reist naar ${capName(w)}.`); break;
+        case "c4eerlijk": p.denarii -= 30; p.faam += 1; w.chapter = 5; lines.push(`+1 Faam. Een eerlijk man uit ${capName(w)} wordt je beschermheer.`, `Volgende stap: ${CHAPTER_GOAL[5](w).title}.`); break;
+        case "c4gunst": p.infamia += 1; ownDeck(w).push("dossier"); w.chapter = 5; lines.push("+1 Infamia. Je beschermheer helpt je, maar hij vraagt iets terug. Kaart erbij: Dossier (met wandelgangkant).", `Volgende stap: ${CHAPTER_GOAL[5](w).title}.`); break;
+        case "c6reis": p.loc = "latium"; w.selected = "latium"; lines.push("Je reist naar Rome."); break;
         case "leraar": {
           w.encounter = { kind: "trial", role: "demo", who: "publius", source: "act" };
           w.phase = "encounter"; break;
@@ -1165,7 +1240,7 @@ export function wreduce(prev: World, a: WAction): World {
           w.encounter = { kind: "battle", prov: p.loc, enemy: "rovers en piraten", str: 4, source: "bandits", conquer: false };
           w.phase = "encounter"; break;
       }
-      if (w.phase !== "encounter") { w.actions -= 1; if (lines.length) w.lastResult = { title: def.label, lines, good: true }; }
+      if (w.phase !== "encounter") { if (!inProloog(prev)) w.actions -= 1; if (lines.length) w.lastResult = { title: def.label, lines, good: true }; }
       return w;
     }
     case "RESOLVE": {
@@ -1173,6 +1248,11 @@ export function wreduce(prev: World, a: WAction): World {
       w.encounter = null;
       if (e.kind === "trial" && e.role === "demo") {
         // Je leraar speelde, jij keek: geen beloning, wel de volgende stap
+        if (inProloog(w)) {
+          w.chapter = 2;
+          w.lastResult = { title: "Je leraar heeft gesproken", lines: [`${LEERWEG_LERAAR} legt uit: eerst een Opening, dan een Argument bij een groep waarvan het belang past, dan een Slot voor het applaus.`, `Volgende stap: ${CHAPTER_GOAL[2](w).title}.`], good: true };
+          w.phase = "turn"; return w;
+        }
         w.leerweg = 1;
         w.lastResult = { title: "Je leraar heeft gesproken", lines: [`${LEERWEG_LERAAR} legt uit: eerst een Opening, dan een Argument bij een groep waarvan het belang past, dan een Slot voor het applaus. Let op wat de tegenstander van plan is.`, "Nu mag je zelf een zaak verdedigen."], good: true };
         news(w, `Je liep mee met ${LEERWEG_LERAAR} naar het Forum en zag hoe hij een zaak won.`, "note");
@@ -1180,9 +1260,11 @@ export function wreduce(prev: World, a: WAction): World {
         return w;
       }
       if (e.source === "neerleggen" || e.source === "senaat") { endingFor(w, e.source, a.r.won); return w; }
+      const proTag = inProloog(w) && e.kind === "trial" && e.role === "tutorial" ? e.claim ?? "c2" : null;
       resolveEncounter(w, e, a.r);
       if (w.phase === "end") return w;
-      if (a.r.won && w.player.alive) {
+      if (proTag) chapterAfter(w, proTag, a.r.won);
+      if (a.r.won && w.player.alive && proTag !== "c2") {
         // De beloning: de uitkomst verhuist naar het keuzescherm
         const lr = w.lastResult;
         w.reward = { kind: e.kind, offers: rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
@@ -1232,7 +1314,7 @@ export function wreduce(prev: World, a: WAction): World {
       return w;
     }
     case "END_TURN": {
-      if (w.phase !== "turn" || w.reward) return prev;
+      if (w.phase !== "turn" || w.reward || inProloog(w)) return prev;
       endYear(w);
       if ((w.phase as World["phase"]) === "end") return w;
       w.turn += 1;
