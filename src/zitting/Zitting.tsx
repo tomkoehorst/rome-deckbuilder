@@ -483,7 +483,7 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
             : <>{fx.moment ? <MomentBanner key={fx.moment.key} m={fx.moment} /> : null}{said && !fx.moment ? <SpeechBubble said={said} /> : null}</>}
         </Curia3D>
       </div>
-      {!(s.phase === "end" && !revealed && !hints) && <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} secret={!hints && !demo && s.phase === "play" && s.round === s.rounds && s.rounds > 1} />{s.relics.length > 0 && <p className="mt-3 flex flex-wrap gap-1 text-xs" aria-label="Relics">{s.relics.map((r) => <span key={r} title={RELICS[r]?.text} className="rounded-full bg-butter px-2 py-0.5 font-bold">{relicName(r)}</span>)}</p>}</div>}
+      {!(s.phase === "end" && !revealed) && <div className="mt-4 rounded-2xl bg-panel p-4 shadow-soft"><TallyBar s={s} secret={!hints && !demo && s.phase === "play" && s.round === s.rounds && s.rounds > 1} />{s.relics.length > 0 && <p className="mt-3 flex flex-wrap gap-1 text-xs" aria-label="Relics">{s.relics.map((r) => <span key={r} title={RELICS[r]?.text} className="rounded-full bg-butter px-2 py-0.5 font-bold">{relicName(r)}</span>)}</p>}</div>}
 
       {tip && (
         <div className="sticky top-2 z-10 mt-4 flex gap-3 rounded-2xl border-2 border-ink bg-butter p-3 shadow-lift" role="status">

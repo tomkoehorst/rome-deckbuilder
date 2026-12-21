@@ -426,6 +426,12 @@ export function proloogAt(w: World, n: number): World {
   }
   return w;
 }
+/** Voor testen (?debug=chapter=7): vrij spel in Rome met de stapel en relic van een normale speler. */
+export function vrijAt(w: World): World {
+  proloogAt(w, 6);
+  w.chapter = 7; w.turn = 1; w.year = 75; w.player.loc = "latium"; w.selected = "latium"; w.actions = ACTIONS; w.used = {};
+  return w;
+}
 function startVrij(w: World) {
   w.chapter = 7; w.turn = 1; w.year = 75; w.used = {};
   w.news.push({ year: 75, text: "Je bent in Rome. De Republiek staat voor je open.", tone: "good" });

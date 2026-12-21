@@ -144,8 +144,8 @@ export function VoteReveal({ s, onDone }: { s: State; onDone: () => void }) {
     else if (n === L + 2) effect(s.result!.won ? "uitslagJa" : "uitslagNee");
     if (n >= L + 2) return;
     // elke stap duurt langer naarmate de beslissing dichterbij komt
-    const base = calm ? 500 : 1000;
-    const wait = n === 0 ? (calm ? 700 : 1900) : n === L - 1 ? base * 1.7 : n === L ? base * 2.0 : n === L + 1 ? base * 1.6 : base;
+    const base = calm ? 500 : 1400;
+    const wait = n === 0 ? (calm ? 700 : 2600) : n === L - 1 ? base * 1.7 : n === L ? base * 2.15 : n === L + 1 ? base * 1.6 : base;
     const t = setTimeout(() => setN(n + 1), wait);
     return () => clearTimeout(t);
   }, [n]);

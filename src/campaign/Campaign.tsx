@@ -7,7 +7,7 @@ import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, ty
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
   ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TURNS, FAAM_NEEDED,
-  actionsFor, unlockNote, inProloog, proloogAt, CHAPTER_GOAL, HOMES, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
+  actionsFor, unlockNote, inProloog, proloogAt, vrijAt, CHAPTER_GOAL, HOMES, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
 import { buildEncounter } from "./encounters";
@@ -1218,7 +1218,16 @@ export default function Campaign({ initial, onState }: { initial: Saved | null; 
       w.reward = { kind: "senate", offers: rewardOffers("senate", deckOf(w), relicsOf(w), r), title: "Testbeloning", lines: ["Debugmodus: dit is een nagemaakte overwinning."] };
       return { ...fresh(), stage: "world" as const, world: w };
     }
-    const dc = typeof location !== "undefined" ? /[?&]debug=chapter=([1-6])/.exec(location.search) : null;
+    const dz = typeof location !== "undefined" ? /[?&]debug=zitting=(verkiezing|proces|senaat)/.exec(location.search) : null;
+    const dc = typeof location !== "undefined" ? /[?&]debug=chapter=([1-7])/.exec(location.search) : null;
+    if (dz) {
+      // ?debug=zitting=verkiezing|proces|senaat opent direct een echte zitting (met ?venue=… voor een andere plek)
+      const w = vrijAt(newWorld(seed(), { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 1, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 90, lifestyle: "spreken", factio: 0, lean: {} }));
+      w.encounter = dz[1] === "verkiezing" ? { kind: "election", office: "quaestor", foe: "cicero", source: "act" } : dz[1] === "proces" ? { kind: "trial", role: "defend", who: "clodius", source: "act" } : { kind: "senate", law: LAWS[0].id, foe: "cato", source: "act" };
+      w.phase = "encounter";
+      return withEncounter({ ...fresh(), stage: "world" as const, world: w });
+    }
+    if (dc && +dc[1] === 7) return { ...fresh(), stage: "world" as const, world: vrijAt(newWorld(seed(), { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 1, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 90, lifestyle: "spreken", factio: 0, lean: {} })) };
     if (dc) {
       const w = proloogAt(newWorld(seed(), { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 1, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 90, lifestyle: "spreken", factio: 0, lean: {} }), +dc[1]);
       return { ...fresh(), stage: "world" as const, world: w };
