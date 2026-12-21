@@ -736,7 +736,7 @@ function buildingClaim(w: World): string | null {
   const foes = buildFoes(w); if (!foes.length) return null;
   for (const b of myBuildings(w)) {
     const near = foes.filter((f) => w.chars[f.id].loc === b.prov);
-    const risk = 0.03 + (near.length ? 0.12 : 0) + w.player.infamia * 0.02;
+    const risk = 0.05 + (near.length ? 0.2 : 0) + w.player.infamia * 0.02;
     if (rnd(w) > risk) continue;
     const f = near[0] ?? foes[Math.floor(rnd(w) * foes.length)];
     return `bezit:${f.id}:${b.prov}:${b.slot}`;

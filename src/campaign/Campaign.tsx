@@ -337,6 +337,7 @@ function Plattegrond({ w, prov, d }: { w: World; prov: string; d: (a: Act) => vo
           return <button key={i} className="aspect-square rounded-lg border-2 border-dashed border-stone text-mute disabled:opacity-40" disabled={!here || usedBuild} onClick={() => setPick(pick === i ? null : i)} aria-label="Leeg vakje">+</button>;
         })}
       </div>
+      {(() => { const foes = CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].loc === prov && (w.chars[c.id].rel < 0 || w.chars[c.id].infamia > 2) && w.chars[c.id].power >= 3); return list.some((b) => b.owner === "player") && foes.length > 0 ? <p className="mt-1 text-xs font-semibold text-[#8a3b2b]">Let op: {foes.map((f) => f.short).join(" en ")} {foes.length > 1 ? "hebben" : "heeft"} invloed in {cityOf(prov)} en kan{foes.length > 1 ? "nen" : ""} je gebouwen opeisen (grotere kans dit jaar).</p> : null; })()}
       {relicSources(w).filter((x) => x.from.startsWith("buren") && list.some((b) => x.from.includes(buildDef(b.kind).name))).map((x) => <p key={x.id} className="mt-1 text-xs text-mute">{x.from}: {RELICS[x.id]?.name}</p>)}
       <p className="mt-1 text-xs text-mute">Buren versterken elkaar: tempel en basiliek, haven en markt, theater en markt, aquaduct en badhuis.</p>
       {pick !== null && (

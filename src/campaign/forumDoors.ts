@@ -37,7 +37,7 @@ export const DOORS: Record<string, Door> = {
   },
   "templum-castoris": {
     title: "Een bouwproject",
-    text: "Tempels werden door rijke Romeinen gebouwd en hersteld, met hun naam op de gevel. Schenk Rome een bouwwerk.",
+    text: "Tempels werden door rijke Romeinen gebouwd en hersteld, met hun naam op de gevel. Zet in Rome een gebouw neer: elk gebouw geeft je een kaart en een relic, tot een rivaal het opeist.",
     actions: ["build"],
   },
   "templum-concordiae": {
