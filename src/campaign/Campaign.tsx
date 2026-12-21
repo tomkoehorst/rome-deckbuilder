@@ -7,7 +7,7 @@ import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, ty
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
   ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TURNS, FAAM_NEEDED,
-  actionsFor, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
+  actionsFor, unlockNote, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
 import { buildEncounter } from "./encounters";
@@ -25,7 +25,7 @@ setCardNamer((id) => CARDS[id]?.name ?? id);
 
 // ---------- staat ----------
 type Create = { step: number; pro: Pro; lifestyle: string | null };
-export type Saved = { v: 1; stage: "create" | "world"; create: Create; world: World | null; game: State | null; hints: boolean; yearly: string[] | null };
+export type Saved = { v: 1; stage: "create" | "world"; create: Create; world: World | null; game: State | null; hints: boolean; demo?: boolean; yearly: string[] | null };
 const fresh = (): Saved => ({ v: 1, stage: "create", create: { step: 0, pro: newPro(), lifestyle: null }, world: null, game: null, hints: true, yearly: null });
 const seed = () => (Math.random() * 2 ** 31) | 0;
 
@@ -44,7 +44,7 @@ function withEncounter(s: Saved): Saved {
   const w = s.world;
   if (w && w.phase === "encounter" && w.encounter && !s.game) {
     const b = buildEncounter(w, w.encounter);
-    return { ...s, game: newGame(seed(), b.setup), hints: b.hints };
+    return { ...s, game: newGame(seed(), b.setup), hints: b.hints, demo: !!b.demo };
   }
   return s;
 }
@@ -81,7 +81,7 @@ function cReduce(s: Saved, a: Act): Saved {
       const g = s.game, r = g.result!;
       const res = { won: r.won, scandal: g.scandal, margin: r.you - r.cato };
       const w = wreduce(s.world, s.world.encounter?.kind === "battle" ? { t: "BATTLE", r: res } : { t: "RESOLVE", r: res });
-      return withEncounter({ ...s, world: w, game: null, hints: false });
+      return withEncounter({ ...s, world: w, game: null, hints: false, demo: false });
     }
     case "YEARLY_OK": return { ...s, yearly: null };
     case "NEW": return fresh();
@@ -469,6 +469,7 @@ function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void
           <span className="shrink-0 font-display text-xl" aria-hidden="true">→</span>
         </button>
       )}
+      {unlockNote(w) && <p className="mt-3 rounded-xl bg-butter px-3 py-2 text-sm">{unlockNote(w)}</p>}
       <ul className="mt-3 grid gap-2">
         {acts.map((a, i) => <ActionButton key={a.id + (a.target ?? "") + i} a={a} w={w} d={d} />)}
       </ul>
@@ -1023,7 +1024,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
     return (
       <>
         <Session key={s.game.seed} s={s.game} dispatch={(a) => d({ t: "G", a })} hints={s.hints}
-          title={s.game.sc.title}
+          title={s.game.sc.title} demo={s.demo}
           end={<button className="btn" onClick={() => d({ t: "FINISH" })}>Terug naar de kaart</button>} />
       </>
     );

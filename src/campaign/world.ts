@@ -146,7 +146,7 @@ export type PlayerState = {
 
 export type Encounter =
   | { kind: "senate"; law: string; foe: string; source: string; side?: "voor" | "tegen" }
-  | { kind: "trial"; role: "prosecute" | "defend" | "tutorial"; who: string; source: string; claim?: string }
+  | { kind: "trial"; role: "prosecute" | "defend" | "tutorial" | "demo"; who: string; source: string; claim?: string }
   | { kind: "election"; office: Office; foe: string; source: string }
   | { kind: "battle"; prov: string; enemy: string; str: number; source: string; conquer: boolean };
 
@@ -176,6 +176,7 @@ export type World = {
   nseq?: number;                  // telt alle berichten, ook als oude worden weggegooid
   deck: string[];                 // je eigen stapel (zonder de kaarten van vrienden, huwelijk en ambt)
   reward: Reward | null;          // keuze na een gewonnen confrontatie
+  leerweg?: number;               // RPG-opbouw: 0 = loop mee met je leraar, 1 = je eerste zaak, 2 = vrij. Ontbreekt in oude spellen (alles vrij).
   relics?: string[];              // relics die je als beloning won (relics van ambt, vrienden en gebouwen komen uit relicsOf)
   pol?: Politics;                 // facties, deugden, beloften, keerpunten en vetes (zie politics.ts)
 };
@@ -218,7 +219,7 @@ export function newWorld(seed: number, st: Start): World {
       denarii: st.denarii, faam: 0, infamia: 0, factio: st.factio, office: null, termEnd: 0, was: [], loc: "latium",
       spouse: null, spouseOf: null, laws: [], conquests: [], victories: 0, alive: true,
     },
-    chars, provs, event: null, queue: ["pleidooi"], encounter: null, lastResult: null,
+    chars, provs, event: null, queue: [], leerweg: 0, encounter: null, lastResult: null,
     news: [{ year: 75, text: "75 v.Chr. Je bent 25 en staat aan het begin van je loopbaan. Pompeius strijdt in Hispania, Crassus is de rijkste man van Rome.", tone: "note" }],
     flags: {}, tension: 0, selected: "latium", ending: null, used: {},
     family: [], playerKin: "", kinSeq: 0, estates: [], patron: [], buildings: [], succession: null,
@@ -366,7 +367,40 @@ export type ActionDef = { id: string; label: string; detail: string; cost?: numb
 export const canTravel = (w: World) => w.player.office !== "propraetor" && w.player.office !== "proconsul";
 export const overSea = (a: string, b: string) => [a, b].some((x) => provDef(x).kind === "provincia" && x !== "cisalpina");
 
+/** De leerweg: je begint met één keuze en elke stap ontsluit meer. */
+export const LEERWEG_LERAAR = "Quintus Mucius Scaevola";
+export function unlockLevel(w: World): number {
+  const lw = w.leerweg ?? 9;
+  if (lw < 2) return lw;           // 0 of 1: één enkele mogelijkheid
+  if (lw >= 9) return 4;
+  if (w.turn >= 3 || w.player.office || w.player.faam >= 4) return 4;
+  if (w.turn >= 2 || w.player.victories >= 1 || w.player.faam >= 1) return 3;
+  return 2;
+}
+const UNLOCKED: Record<number, string[]> = { 2: ["study", "network"], 3: ["study", "network", "election", "games", "estate", "none"] };
+export function unlockNote(w: World): string | null {
+  switch (unlockLevel(w)) {
+    case 0: return "Je bent nieuw in Rome. Loop eerst mee met je leraar: hij speelt een zitting, jij kijkt en leert. Daarna komen er stap voor stap meer keuzes bij.";
+    case 1: return "Je hebt gezien hoe het werkt. Nu verdedig je zelf je eerste zaak, met tips onderweg.";
+    case 2: return "Je eerste zaak is gedaan. Studeren en netwerken staan open. Na een volgende beurt, een overwinning of je eerste Faam komen verkiezingen, spelen en landgoederen vrij.";
+    case 3: return "Verkiezingen, spelen en landgoederen zijn vrij. Vanaf de derde beurt of met een ambt komen wetten, aanklachten, huwelijk, patronaat en bouwen erbij.";
+    default: return null;
+  }
+}
+
 export function actionsFor(w: World, provId: string): ActionDef[] {
+  const lv = unlockLevel(w);
+  if (lv === 0 || lv === 1) {
+    if (provId !== "latium") return [];
+    return lv === 0
+      ? [{ id: "leraar", label: "Loop mee met je leraar", detail: `${LEERWEG_LERAAR} neemt je mee naar het Forum. Hij speelt een zitting en legt uit wat hij doet. Jij kijkt, en leert.`, kind: "rome" }]
+      : [{ id: "eerstezaak", label: "Verdedig Publius, je eerste zaak", detail: "Je vriend Publius staat terecht. Nu speel je zelf, met tips. Winst: +1 Faam.", kind: "rome" }];
+  }
+  const all = actionsFor0(w, provId);
+  const ok = UNLOCKED[lv];
+  return ok ? all.filter((a) => ok.includes(a.id)) : all;
+}
+function actionsFor0(w: World, provId: string): ActionDef[] {
   const p = w.player;
   const out: ActionDef[] = [];
   const here = p.loc === provId, pv = w.provs[provId];
@@ -545,7 +579,8 @@ function startTurn(w: World) {
   w.queue.push(...pq.front);
   // Eén gebeurtenis per beurt
   const big = w.queue.filter((q) => !/^(opvoeding|aanzoek|adoptie)/.test(q));
-  if (!big.length || (big.length === 1 && big[0] === "schulden" && rnd(w) < 0.5)) {
+  // Tijdens de leerweg (je leraar, je eerste zaak) komen er geen losse gebeurtenissen tussendoor
+  if ((w.leerweg ?? 9) >= 2 && (!big.length || (big.length === 1 && big[0] === "schulden" && rnd(w) < 0.5))) {
     const pool = EVENTS.filter((e) => e.id !== "pleidooi" && e.id !== "schulden" && !(e.once && w.flags["ev:" + e.id]) && e.when(w));
     if (pool.length) w.queue.push(pick(w, pool).id);
   }
@@ -639,6 +674,7 @@ function resolveEncounter(w: World, e: Encounter, r: EncResult) {
     }
   } else if (e.kind === "trial") {
     if (e.role === "tutorial") {
+      w.leerweg = 2;
       title = r.won ? "Publius is vrijgesproken" : "Publius is veroordeeld";
       if (r.won) { p.faam += 1; lines.push("+1 Faam. Het forum praat over je."); } else { gainSkill(w, "spreken", 1, "Je leert van je nederlaag"); }
     } else if (e.role === "defend" && e.source.startsWith("bezit:")) {
@@ -1044,6 +1080,14 @@ export function wreduce(prev: World, a: WAction): World {
       w.used[a.id] = (w.used[a.id] ?? 0) + 1;
       const lines: string[] = [];
       switch (a.id) {
+        case "leraar": {
+          w.encounter = { kind: "trial", role: "demo", who: "publius", source: "act" };
+          w.phase = "encounter"; break;
+        }
+        case "eerstezaak": {
+          w.encounter = { kind: "trial", role: "tutorial", who: "publius", source: "act" };
+          w.phase = "encounter"; break;
+        }
         case "election": {
           const off = nextOffice(w)!;
           w.encounter = { kind: "election", office: off, foe: rivalFor(w, off), source: "act" };
@@ -1127,6 +1171,14 @@ export function wreduce(prev: World, a: WAction): World {
     case "RESOLVE": {
       const e = w.encounter; if (!e || e.kind === "battle") return prev;
       w.encounter = null;
+      if (e.kind === "trial" && e.role === "demo") {
+        // Je leraar speelde, jij keek: geen beloning, wel de volgende stap
+        w.leerweg = 1;
+        w.lastResult = { title: "Je leraar heeft gesproken", lines: [`${LEERWEG_LERAAR} legt uit: eerst een Opening, dan een Argument bij een groep waarvan het belang past, dan een Slot voor het applaus. Let op wat de tegenstander van plan is.`, "Nu mag je zelf een zaak verdedigen."], good: true };
+        news(w, `Je liep mee met ${LEERWEG_LERAAR} naar het Forum en zag hoe hij een zaak won.`, "note");
+        w.phase = "turn"; // de lessen van je leraar kosten geen actie
+        return w;
+      }
       if (e.source === "neerleggen" || e.source === "senaat") { endingFor(w, e.source, a.r.won); return w; }
       resolveEncounter(w, e, a.r);
       if (w.phase === "end") return w;
@@ -1136,7 +1188,7 @@ export function wreduce(prev: World, a: WAction): World {
         w.reward = { kind: e.kind, offers: rewardOffers(e.kind, deckOf(w), relicsOf(w), () => rnd(w)), title: lr?.title ?? "Gewonnen", lines: lr?.lines ?? [] };
         w.lastResult = null;
       }
-      if (e.source === "act") { w.actions -= 1; w.phase = "turn"; }
+      if (e.source === "act") { if (!(e.kind === "trial" && e.role === "tutorial")) w.actions -= 1; w.phase = "turn"; }
       else nextEvent(w);
       return w;
     }

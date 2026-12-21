@@ -677,3 +677,43 @@ export function lessons(s: State): string[] {
   return out;
 }
 const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
+// ---------- de leraar: een voorbeeldspeler voor de eerste zitting ----------
+const coachValue = (s: State) => {
+  let v = 0;
+  for (const g of s.groups) v += g.votes * (g.lean * 0.2 + Math.min(g.pledge, 3) * 0.08);
+  return v - s.scandal * 30 + s.speech * 6;
+};
+/** De volgende zet van de leraar (alleen de zaalkant) met uitleg. `null` = beurt beëindigen. */
+export function coachMove(s: State): { action: Action; why: string } | null {
+  if (s.phase !== "play") return null;
+  const base = coachValue(reduce(s, { type: "END_TURN" })) + s.ap * 3;
+  let best: { a: Action; v: number } | null = null;
+  for (const h of s.hand) {
+    const c = CARDS[h.id];
+    if (canPlay(s, c, "zaal")) continue;
+    const n = needsTarget(c, "zaal");
+    const opts: Action[] = n === "group" ? s.groups.map((g) => ({ type: "PLAY", uid: h.uid, mode: "zaal", target: g.id }) as Action)
+      : n === "intent" ? s.intents.map((it, i) => (it.cancelled || it.kind === "expose" ? null : ({ type: "PLAY", uid: h.uid, mode: "zaal", intent: i } as Action))).filter(Boolean) as Action[]
+      : [{ type: "PLAY", uid: h.uid, mode: "zaal" }];
+    for (const a of opts) {
+      const nx = reduce(s, a); if (nx === s) continue;
+      const v = coachValue(reduce(nx, { type: "END_TURN" })) + nx.ap * 3;
+      if (v > base && (!best || v > best.v)) best = { a, v };
+    }
+  }
+  if (!best) return null;
+  const a = best.a as Extract<Action, { type: "PLAY" }>;
+  const card = CARDS[s.hand.find((h) => h.uid === a.uid)!.id];
+  const g = a.target ? groupOf(s, a.target) : null;
+  const bits: string[] = [`Je leraar speelt "${card.name}"${g ? ` bij ${g.name}` : ""}.`];
+  if (card.rhet === "ex") bits.push("Een Opening begint de toespraak; zonder Opening geeft een Slot later geen applaus.");
+  else if (card.rhet === "arg") bits.push(s.speech >= 1 ? "Het Argument volgt op de Opening: nu is de toespraak halverwege." : "Een Argument werkt het best na een Opening.");
+  else if (card.rhet === "per") bits.push(s.speech === 2 ? "Het Slot rondt de toespraak af: dat geeft applaus (+1 bij elke groep die hij toesprak)." : "Een Slot.");
+  if (g && card.appeal && g.interest === card.appeal) bits.push(`${g.name} hecht aan ${INTEREST_LABEL[card.appeal]}, net als de kaart: dubbel effect.`);
+  else if (g && g.pledge < 1 && card.zaal.pledge) bits.push("Een toezegging vangt een aanval van de tegenstander op.");
+  if (card.zaal.cancel) bits.push(`Zo verijdelt hij een plan van ${s.sc.foe}.`);
+  if (card.zaal.draw) bits.push("Hij trekt er een kaart bij.");
+  return { action: best.a, why: bits.join(" ") };
+}
+export const coachEndWhy = (s: State) => `Zijn Auctoritas is op, of er is niets nuttigs meer te spelen. Hij beëindigt de beurt: nu voert ${s.sc.foe} zijn plannen uit (zie het rode vak) en begint een nieuwe beurt.`;

@@ -65,6 +65,7 @@ for (let i = 0; i < N; i++) {
   let seed = i * 977 + 5;
   const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   let w: World = newWorld(i + 1, { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 0, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 50, lifestyle: (["spreken", "krijg", "recht"] as const)[i % 3], factio: [-1, 0, 1][i % 3], lean: {} });
+  if (process.env.NOLEER) w.leerweg = 9;
   let guard = 0;
   while (w.phase !== "end" && guard++ < 400) {
     if (w.reward) { w = wreduce(w, rewardChoice(w)); continue; }
@@ -73,6 +74,7 @@ for (let i = 0; i < N; i++) {
     if (w.phase === "province") { w = wreduce(w, { t: "CHOOSE_PROVINCE", prov: ["transalpina", "illyricum", "macedonia", "sicilia"][Math.floor(r() * 4)] }); continue; }
     if (w.phase === "encounter") {
       const e = w.encounter!;
+      if (e.kind === "trial" && e.role === "demo") { w = wreduce(w, { t: "RESOLVE", r: { won: true, scandal: 0, margin: 30 } }); continue; }
       const b = buildEncounter(w, e);
       const z = playZitting(newGame(i * 31 + guard, b.setup), r);
       enc++; if (z.result!.won) wins++;
@@ -85,7 +87,7 @@ for (let i = 0; i < N; i++) {
       if (w.actions <= 0) { w = wreduce(w, { t: "END_TURN" }); continue; }
       const prov = w.player.loc;
       const acts = [...actionsFor(w, prov), ...actionsFor(w, "latium"), ...actionsFor(w, "campania")].filter((a) => !a.disabled && a.id !== "none" && !(process.env.NOBUILD && a.id === "build"));
-      const pri = ["election", "law", "campaign", "govern", "prosecute", "marry", "estate", "patron", "study", "build", "network", "games", "bandits", "travel"];
+      const pri = ["leraar", "eerstezaak", "election", "law", "campaign", "govern", "prosecute", "marry", "estate", "patron", "study", "build", "network", "games", "bandits", "travel"];
       acts.sort((a, b) => pri.indexOf(a.id) - pri.indexOf(b.id));
       // terug naar Rome als daar iets te doen is
       const away = prov !== "latium" && acts.find((a) => a.id === "travel" && a.target === "latium");
