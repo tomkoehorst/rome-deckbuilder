@@ -26,7 +26,7 @@ export const DOORS: Record<string, Door> = {
   "basilica-julia": {
     title: "De rechtbank",
     text: "Onder de zuilen zitten de rechtbanken. Hier klaag je een rivaal aan en voer je een proces voor de jury.",
-    actions: ["prosecute", "leraar", "eerstezaak"],
+    actions: ["prosecute", "leraar", "eerstezaak", "c6zaak"],
     closed: "Er is nu niemand in Rome met genoeg Infamia om aan te klagen.",
   },
   "basilica-aemilia": {

@@ -7,7 +7,7 @@ import { CHARACTERS, STEPS, SKILLS, SKILL_MAX, applyBonus, bonusText, newPro, ty
 import { CardFace, Session, Tag } from "../zitting/Zitting";
 import {
   ACTIONS, BUILDS, GRID, buildDef, buildingsIn, freeSlot, myBuildings, cityOf, yearOf, LAND_LABEL, CHARS, PROV_INFO, FACTION_LABEL, GOVERNABLE, LAWS, LIFESTYLES, OFFICE_LABEL, PROVINCES, TURNS, FAAM_NEEDED,
-  actionsFor, unlockNote, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
+  actionsFor, unlockNote, inProloog, CHAPTER_GOAL, HOMES, ageOf, armyStrength, canProsecute, canUpgrade, charDef, newWorld, ownDeck, deckOf, relicsOf, relicSources, situationCards, UPGRADE_COST, nextOffice, provDef, setCardNamer, wreduce,
   type ActionDef, type Faction, type World, type WAction,
 } from "./world";
 import { buildEncounter } from "./encounters";
@@ -469,7 +469,7 @@ function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void
           <span className="shrink-0 font-display text-xl" aria-hidden="true">→</span>
         </button>
       )}
-      {unlockNote(w) && <p className="mt-3 rounded-xl bg-butter px-3 py-2 text-sm">{unlockNote(w)}</p>}
+      {unlockNote(w) && !inProloog(w) && <p className="mt-3 rounded-xl bg-butter px-3 py-2 text-sm">{unlockNote(w)}</p>}
       <ul className="mt-3 grid gap-2">
         {acts.map((a, i) => <ActionButton key={a.id + (a.target ?? "") + i} a={a} w={w} d={d} />)}
       </ul>
@@ -1039,18 +1039,25 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
         <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-2">
           <div className="pointer-events-auto flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-2xl bg-panel/95 p-1 shadow-lift backdrop-blur sm:gap-1 sm:p-1.5">
             <div className="shrink-0 px-1.5 leading-tight sm:px-2">
-              <div className="font-display text-lg font-bold">{w.year} v.Chr.</div>
-              <div className="text-[11px] font-bold text-mute">Jaar {Math.min(w.turn, TURNS)} van {TURNS} · {ageOf(p.born, w.year)} jaar</div>
+              <div className="font-display text-lg font-bold">{inProloog(w) ? w.home?.town : `${w.year} v.Chr.`}</div>
+              <div className="text-[11px] font-bold text-mute">{inProloog(w) ? `Stap ${w.chapter} van 6 · nobody` : `Jaar ${Math.min(w.turn, TURNS)} van ${TURNS} · ${ageOf(p.born, w.year)} jaar`}</div>
             </div>
             <Stat label="Ambt" value={p.office ? OFFICE_LABEL[p.office] : "Burger"} />
             <Stat label="Denarii" value={p.denarii} tone={p.denarii < 0 ? "bg-coral/50" : ""} />
             <Stat label="Faam" value={<>{p.faam}{need != null && p.faam < need && <span className="text-xs text-mute">/{need}</span>}</>} hint="Nodig voor ambten" />
-            <Stat label="Infamia" value={p.infamia} tone={p.infamia >= 3 ? "bg-coral/50" : ""} hint="Vanaf 3 kunnen vijanden je aanklagen" />
-            <button className="shrink-0 rounded-xl text-left hover:bg-bg" onClick={() => setTab("aanzien")} title="Dignitas, Pietas en Gloria: bij 5 krijg je de kaart van die deugd">
+            {(!inProloog(w) || w.chapter! >= 4) && <Stat label="Infamia" value={p.infamia} tone={p.infamia >= 3 ? "bg-coral/50" : ""} hint="Vanaf 3 kunnen vijanden je aanklagen" />}
+            {!inProloog(w) && <><button className="shrink-0 rounded-xl text-left hover:bg-bg" onClick={() => setTab("aanzien")} title="Dignitas, Pietas en Gloria: bij 5 krijg je de kaart van die deugd">
               <Stat label="Deugden" value={<span className="flex gap-1.5 text-sm">{VIRTUE_IDS.map((v) => <span key={v} className={ensurePolitics(w).virtues[v] >= VIRTUE_CARD_AT ? "" : "text-mute"}>{VIRTUES[v].name[0]}{ensurePolitics(w).virtues[v]}</span>)}</span>} />
             </button>
-            <Stat label="Spanning" value={<span className="flex gap-0.5 pt-1">{Array.from({ length: 6 }, (_, i) => <i key={i} className={`block h-2.5 w-2.5 rounded-full ${i * 2 + 1 < w.tension ? "bg-down" : i * 2 < w.tension ? "bg-coral" : "bg-stone"}`} />)}</span>} hint="Hoe dicht de Republiek bij een burgeroorlog is" />
+            <Stat label="Spanning" value={<span className="flex gap-0.5 pt-1">{Array.from({ length: 6 }, (_, i) => <i key={i} className={`block h-2.5 w-2.5 rounded-full ${i * 2 + 1 < w.tension ? "bg-down" : i * 2 < w.tension ? "bg-coral" : "bg-stone"}`} />)}</span>} hint="Hoe dicht de Republiek bij een burgeroorlog is" /></>}
           </div>
+          {inProloog(w) ? (
+            <div className="pointer-events-auto fixed left-2 top-[4.6rem] z-10 max-w-[min(380px,60vw)] rounded-2xl bg-butter p-2.5 text-sm shadow-lift">
+              <b className="font-display">{CHAPTER_GOAL[w.chapter!](w).title}</b>
+              <p>{CHAPTER_GOAL[w.chapter!](w).goal}</p>
+              <button className="btn mt-1.5 min-h-[34px] px-3 text-xs" onClick={() => d({ t: "W", a: { t: "SELECT", prov: p.loc } })}>Verder: ga naar je doel</button>
+            </div>
+          ) : (
           <div className="pointer-events-auto ml-auto flex items-center gap-2 rounded-2xl bg-panel/95 p-1.5 shadow-lift backdrop-blur">
             <span className="flex gap-1 px-1" aria-label={`${w.actions} acties over`}>
               {Array.from({ length: ACTIONS }, (_, i) => i).map((i) => <i key={i} className={`block h-4 w-4 rotate-45 rounded-sm border-2 border-ink ${i < w.actions ? "bg-butter" : ""}`} />)}
@@ -1059,6 +1066,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
               {w.turn >= TURNS ? "Naar 49 v.Chr." : "Einde jaar"}
             </button>
           </div>
+          )}
         </div>
         <div className="pointer-events-auto absolute bottom-2 left-2 flex flex-wrap items-center gap-2">
           <div className="flex rounded-full bg-panel/95 p-0.5 text-xs font-bold shadow-soft" role="group" aria-label="Kaartmodus">
@@ -1066,7 +1074,7 @@ function WorldScreen({ s, d, forceWebGL, toggleGl, ctl }: { s: Saved; d: (a: Act
               <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-full px-3 py-1.5 capitalize ${mode === m ? "bg-ink text-bg" : ""}`}>{m}</button>
             ))}
           </div>
-          <button className="rounded-full bg-butter px-3 py-1.5 text-xs font-bold shadow-soft outline outline-1 outline-ink" onClick={ctl.openForum}>Naar het Forum</button>
+          <button className="rounded-full bg-butter px-3 py-1.5 text-xs font-bold shadow-soft outline outline-1 outline-ink" onClick={ctl.openForum} hidden={inProloog(w) && p.loc !== "latium"}>Naar het Forum</button>
           <button className="rounded-full bg-panel/95 px-3 py-1.5 text-xs font-bold shadow-soft" onClick={toggleGl}>{forceWebGL ? "Probeer WebGPU" : "Kaart leeg? WebGL"}</button>
           {backend && <span className="rounded-full bg-black/45 px-2 py-1 text-[11px] text-white">{backend} · slepen, draaien, zoomen</span>}
         </div>
