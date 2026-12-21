@@ -3,7 +3,7 @@
 // met de verhoging voor de consuls aan het eind en een vloer van opus sectile.
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { FoeStep, State } from "./logic";
+import type { FoeStep, State, Venue } from "./logic";
 import { createRenderer, buildWorld, type ForumRenderer } from "../forumBridge";
 
 export type CuriaHandle = {
@@ -30,9 +30,31 @@ const C = {
   purple: 0x6b3e7a, bronze: 0x9c7a4c, coral: new THREE.Color("#E9A9A0"), sage: new THREE.Color("#9CCBB3"), stone: new THREE.Color("#E4E0E8"),
 };
 
-function floorTexture(): THREE.CanvasTexture {
+/** Het uiterlijk per plek: kleuren, licht, vloer en wat er aan de wanden en op de vloer staat. */
+type Theme = { bg: string; hemi: [number, number, number]; sun: [number, number]; wall: number; stucco: number; tier: number; floor: "opus" | "planks" | "cobble" | "tiles"; floorCol: [string, string]; walls: boolean; windows: boolean; statue: boolean };
+const THEMES: Record<string, Theme> = {
+  curia: { bg: "#E9DFD0", hemi: [0xfff8ee, 0xb8a89a, 1.7], sun: [0xfff0dc, 2.2], wall: C.wall, stucco: C.stucco, tier: C.marble, floor: "opus", floorCol: ["#efe7da", "#c9a9a6"], walls: true, windows: true, statue: true },
+  raadhuis: { bg: "#E6D8C3", hemi: [0xfff1dc, 0xa8977f, 1.6], sun: [0xffe6c2, 2.0], wall: 0xe9d5b5, stucco: 0xc9a77a, tier: 0xb98d5c, floor: "planks", floorCol: ["#b08a5c", "#9b7648"], walls: true, windows: true, statue: false },
+  basilica: { bg: "#EDE6DA", hemi: [0xfff8ee, 0xc2b4a4, 1.8], sun: [0xfff3df, 2.3], wall: 0xf1e6d2, stucco: 0xd9c4a0, tier: 0xe8dccb, floor: "tiles", floorCol: ["#efe5d3", "#b9a587"], walls: true, windows: true, statue: false },
+  villa: { bg: "#EFDCC4", hemi: [0xfff0d8, 0xc79a78, 1.8], sun: [0xffe1b8, 2.4], wall: 0xc4573f, stucco: 0xf1dfb9, tier: 0xe8d6b2, floor: "tiles", floorCol: ["#e7d3ad", "#8f6b4a"], walls: true, windows: false, statue: false },
+  herberg: { bg: "#5A4030", hemi: [0xffe6c0, 0x9a7650, 2.3], sun: [0xffc88a, 1.7], wall: 0x9a7048, stucco: 0x6a4a30, tier: 0xa87848, floor: "planks", floorCol: ["#a37a50", "#8a6440"], walls: true, windows: false, statue: false },
+  markt: { bg: "#CFE3EE", hemi: [0xf4f8ff, 0xd8c7a6, 1.9], sun: [0xfff6df, 2.6], wall: 0xe9dcc4, stucco: 0xd3b88a, tier: 0xd6c4a2, floor: "cobble", floorCol: ["#cdbb96", "#a99575"], walls: false, windows: false, statue: false },
+  tent: { bg: "#B9B2A4", hemi: [0xfff0dc, 0x9a8a70, 1.5], sun: [0xffe9c8, 1.8], wall: 0xb4543f, stucco: 0x8d3d2e, tier: 0x9a7a52, floor: "planks", floorCol: ["#9d855d", "#85704c"], walls: true, windows: false, statue: false },
+};
+
+function floorTexture(kind: Theme["floor"] = "opus", col: [string, string] = ["#efe7da", "#c9a9a6"]): THREE.CanvasTexture {
   const c = document.createElement("canvas"); c.width = c.height = 512;
   const g = c.getContext("2d")!;
+  if (kind !== "opus") {
+    g.fillStyle = col[0]; g.fillRect(0, 0, 512, 512);
+    if (kind === "planks") for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? col[0] : col[1]; g.fillRect(0, i * 64, 512, 62); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, i * 64 + 62, 512, 2); for (let k = 0; k < 3; k++) g.fillRect(((i * 97 + k * 170) % 512), i * 64, 2, 62); }
+    else if (kind === "cobble") for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { g.fillStyle = (i * 7 + j * 13) % 3 ? col[0] : col[1]; g.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); }
+    else for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = (i + j) % 2 ? col[1] : col[0]; g.fillRect(i * 64, j * 64, 64, 64); g.strokeStyle = "rgba(60,40,30,.25)"; g.strokeRect(i * 64, j * 64, 64, 64); }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(HALL_W / 5, HALL_L / 5);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return t;
+  }
   const n = 4, sz = 512 / n;
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const x = i * sz, y = j * sz;
@@ -90,8 +112,9 @@ class Crowd {
 }
 
 export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts: {
-  onPick: (id: string) => void; reducedMotion: boolean; forceWebGL?: boolean; venue?: "curia" | "forum";
+  onPick: (id: string) => void; reducedMotion: boolean; forceWebGL?: boolean; venue?: Venue;
 }): Promise<CuriaHandle> {
+  const qv = /[?&]venue=(\w+)/.exec(location.search); if (qv) opts = { ...opts, venue: qv[1] as Venue };  // om een plek te bekijken (testen)
   const forum = opts.venue === "forum";
   const tierX = forum ? [4.2, 5.1, 6.0] : TIER_X, tierY = forum ? [0, 0, 0] : TIER_Y;
   const forceWebGL = opts.forceWebGL || /[?&]webgl\b/.test(location.search) || !("gpu" in navigator);
@@ -134,9 +157,13 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   const camHome = controls.target.clone();
 
   // Licht: daglicht door de hoge ramen (op het Forum zorgt de Forum-renderer voor zon en lucht)
+  const T = THEMES[opts.venue ?? "curia"] ?? THEMES.curia;
+  let hemiL: THREE.HemisphereLight | null = null, sunL: THREE.DirectionalLight | null = null;
+  const dusk = new THREE.Color(0xff9a5c), sunBase = new THREE.Color(T.sun[0]);
   if (!forum) {
-    scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a89a, 1.7));
-    const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+    scene.background = new THREE.Color(T.bg);
+    hemiL = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]); scene.add(hemiL);
+    const sun = new THREE.DirectionalLight(T.sun[0], T.sun[1]); sunL = sun;
     sun.position.set(-9, 18, 6); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
@@ -155,29 +182,33 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
   const benchLen = 17.5;
   if (!forum) {
     // Vloer
-    const floor = add(new THREE.PlaneGeometry(HALL_W, HALL_L), mat(0xffffff, 0.6, { map: floorTexture() }), 0, 0, 0, false);
+    const floor = add(new THREE.PlaneGeometry(HALL_W, HALL_L), mat(0xffffff, 0.6, { map: floorTexture(T.floor, T.floorCol) }), 0, 0, 0, false);
     floor.rotation.x = -Math.PI / 2;
-    const wallM = mat(C.wall, 0.95), stucco = mat(C.stucco, 0.95);
+    const wallM = mat(T.wall, 0.95), stucco = mat(T.stucco, 0.95), tierM = mat(T.tier, 0.6);
     // Wanden (de voorwand blijft open zodat je naar binnen kijkt)
-    add(new THREE.BoxGeometry(0.6, WALL_H, HALL_L), wallM, -HALL_W / 2 - 0.3, WALL_H / 2, 0);
-    add(new THREE.BoxGeometry(0.6, WALL_H, HALL_L), wallM, HALL_W / 2 + 0.3, WALL_H / 2, 0);
-    add(new THREE.BoxGeometry(HALL_W + 1.2, WALL_H, 0.6), wallM, 0, WALL_H / 2, -HALL_L / 2 - 0.3);
+    if (T.walls) {
+      add(new THREE.BoxGeometry(0.6, WALL_H, HALL_L), wallM, -HALL_W / 2 - 0.3, WALL_H / 2, 0);
+      add(new THREE.BoxGeometry(0.6, WALL_H, HALL_L), wallM, HALL_W / 2 + 0.3, WALL_H / 2, 0);
+      add(new THREE.BoxGeometry(HALL_W + 1.2, WALL_H, 0.6), wallM, 0, WALL_H / 2, -HALL_L / 2 - 0.3);
+    }
     // Pilasters en ramen
     const pil = new THREE.BoxGeometry(0.35, WALL_H - 1, 0.5), win = new THREE.PlaneGeometry(1.4, 2.6);
     const winM = new THREE.MeshBasicNodeMaterial({ color: 0xfff6df });
-    for (const side of [-1, 1]) {
+    if (T.walls) for (const side of [-1, 1]) {
       for (let k = -3; k <= 3; k++) add(pil, stucco, side * (HALL_W / 2 - 0.05), (WALL_H - 1) / 2, k * 3.6, false);
-      for (let k = -2; k <= 2; k++) {
+      if (T.windows) for (let k = -2; k <= 2; k++) {
         const w = new THREE.Mesh(win, winM); w.position.set(side * (HALL_W / 2 - 0.01), WALL_H - 2.6, k * 3.6 + 1.8);
         w.rotation.y = -side * Math.PI / 2; scene.add(w);
       }
     }
     // Kroonlijst
-    add(new THREE.BoxGeometry(0.9, 0.4, HALL_L), stucco, -HALL_W / 2 + 0.1, WALL_H - 0.6, 0, false);
-    add(new THREE.BoxGeometry(0.9, 0.4, HALL_L), stucco, HALL_W / 2 - 0.1, WALL_H - 0.6, 0, false);
+    if (T.walls) {
+      add(new THREE.BoxGeometry(0.9, 0.4, HALL_L), stucco, -HALL_W / 2 + 0.1, WALL_H - 0.6, 0, false);
+      add(new THREE.BoxGeometry(0.9, 0.4, HALL_L), stucco, HALL_W / 2 - 0.1, WALL_H - 0.6, 0, false);
+    }
     // Treden voor de banken
     for (const side of [-1, 1]) TIER_X.forEach((x, i) => {
-      add(new THREE.BoxGeometry(1.15, TIER_Y[i], benchLen), marble, side * x, TIER_Y[i] / 2, -0.2);
+      add(new THREE.BoxGeometry(1.15, TIER_Y[i], benchLen), tierM, side * x, TIER_Y[i] / 2, -0.2);
     });
     // Verhoging met curulische stoelen en het beeld van Victoria
     add(new THREE.BoxGeometry(6.5, 0.6, 3.2), marble, 0, 0.3, -HALL_L / 2 + 1.8);
@@ -185,13 +216,63 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
       add(new THREE.BoxGeometry(0.9, 0.12, 0.7), bronze, x, 1.05, -HALL_L / 2 + 1.6);
       for (const dz of [-0.3, 0.3]) { const leg = add(new THREE.TorusGeometry(0.28, 0.035, 6, 16, Math.PI), bronze, x, 0.62, -HALL_L / 2 + 1.6 + dz); leg.rotation.y = Math.PI / 2; leg.rotation.z = Math.PI; }
     }
+    if (T.statue) {
     add(new THREE.CylinderGeometry(0.45, 0.55, 1.8, 16), marble, 0, 1.5, -HALL_L / 2 + 0.5);
     add(new THREE.ConeGeometry(0.35, 1.3, 12), gold, 0, 3.05, -HALL_L / 2 + 0.5);
     add(new THREE.SphereGeometry(0.17, 12, 10), gold, 0, 3.85, -HALL_L / 2 + 0.5);
     for (const side of [-1, 1]) { const w = add(new THREE.ConeGeometry(0.22, 1.1, 4), gold, side * 0.4, 3.5, -HALL_L / 2 + 0.6); w.rotation.z = side * -0.9; }
+    }
+    addProps();
     // Deuren aan de voorkant (alleen de drempel)
     add(new THREE.BoxGeometry(4, 0.08, 0.8), bronze, 0, 0.04, HALL_L / 2 - 0.4, false);
   } else buildForum();
+
+  /** Decor per plek: vaten en lantaarns in de herberg, kramen op het plein, zuilen in de basilica en de villa, een kaartentafel in de tent. */
+  function addProps() {
+    const v = opts.venue ?? "curia";
+    const wood = mat(0x7a5535, 0.8), dark = mat(0x4a3224, 0.85), clay = mat(0xb5683f, 0.7), cloth = (c: number) => mat(c, 0.9);
+    const glow = new THREE.MeshBasicNodeMaterial({ color: 0xffc678 });
+    const barrel = (x: number, z: number) => { add(new THREE.CylinderGeometry(0.55, 0.6, 1.1, 14), wood, x, 0.55, z); add(new THREE.TorusGeometry(0.57, 0.04, 6, 16), dark, x, 0.3, z).rotation.x = Math.PI / 2; add(new THREE.TorusGeometry(0.57, 0.04, 6, 16), dark, x, 0.8, z).rotation.x = Math.PI / 2; };
+    const amphora = (x: number, z: number, h = 1, y = 0) => { add(new THREE.SphereGeometry(0.3 * h, 12, 10), clay, x, 0.45 * h + y, z); add(new THREE.CylinderGeometry(0.12 * h, 0.2 * h, 0.5 * h, 10), clay, x, 0.9 * h + y, z); };
+    const column = (x: number, z: number, h = WALL_H - 1.4) => { add(new THREE.CylinderGeometry(0.36, 0.42, h, 16), marble, x, h / 2, z); add(new THREE.BoxGeometry(1.0, 0.3, 1.0), marble, x, h + 0.15, z); add(new THREE.BoxGeometry(1.0, 0.3, 1.0), marble, x, 0.15, z); };
+    const stall = (x: number, z: number, c: number, face: number) => {
+      add(new THREE.BoxGeometry(2.6, 0.9, 1.3), wood, x, 0.45, z);
+      const roof = add(new THREE.BoxGeometry(3.0, 0.12, 1.9), cloth(c), x, 2.5, z + face * 0.25); roof.rotation.x = face * 0.18;
+      for (const dx of [-1.35, 1.35]) add(new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6), dark, x + dx, 1.25, z + face * 0.8);
+      for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.22, 10, 8), cloth([0xd4503c, 0xe0a63a, 0x7fae5a][k]), x - 0.8 + k * 0.8, 1.05, z);
+    };
+    const lantern = (x: number, y: number, z: number) => { add(new THREE.SphereGeometry(0.2, 10, 8), glow, x, y, z, false); add(new THREE.CylinderGeometry(0.01, 0.01, 1.4, 4), dark, x, y + 0.8, z, false); };
+    if (v === "herberg") {
+      for (const x of [-HALL_W / 2 + 1, HALL_W / 2 - 1]) for (const z of [-8, -6.6, 2, 5, 8.6]) barrel(x, z);
+      barrel(-1.6, -HALL_L / 2 + 0.9); barrel(1.6, -HALL_L / 2 + 0.9);
+      add(new THREE.BoxGeometry(6.5, 1.1, 1.0), wood, 0, 0.55, -HALL_L / 2 + 1.4);
+      for (const x of [-2.4, -1.2, 0, 1.2, 2.4]) amphora(x, -HALL_L / 2 + 1.4, 0.8, 1.1);
+      add(new THREE.BoxGeometry(2.2, 0.12, 1.1), wood, 0, 0.75, 6.2); for (const dx of [-0.9, 0.9]) add(new THREE.BoxGeometry(0.12, 0.75, 0.9), dark, dx, 0.37, 6.2);
+      for (const x of [-4.6, 0, 4.6]) for (const z of [-7, -1, 5]) lantern(x, 4.2, z);
+      for (const z of [-4, 1, 6]) { const l = new THREE.PointLight(0xffa850, 14, 12); l.position.set(0, 3.6, z); scene.add(l); }
+    } else if (v === "markt") {
+      stall(-HALL_W / 2 + 0.2, -7, 0xc4573f, 1); stall(-HALL_W / 2 + 0.2, 0, 0x3f7fa8, 1); stall(HALL_W / 2 - 0.2, -4, 0xe0a63a, 1); stall(HALL_W / 2 - 0.2, 4, 0x7fae5a, 1);
+      for (const [x, z] of [[-6.4, 6], [-5.6, 7], [6.2, 8], [5.4, -9]]) amphora(x, z);
+      add(new THREE.CylinderGeometry(0.9, 1.0, 0.9, 16), marble, 0, 0.45, 9); add(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 16), new THREE.MeshStandardNodeMaterial({ color: "#6fb0c8", roughness: 0.1 }), 0, 0.85, 9);
+    } else if (v === "villa") {
+      for (const side of [-1, 1]) for (let k = -3; k <= 3; k++) column(side * (HALL_W / 2 - 1.4), k * 3.6, 5.2);
+      add(new THREE.BoxGeometry(5, 0.04, 7), new THREE.MeshStandardNodeMaterial({ color: "#6fb0c8", roughness: 0.1 }), 0, 0.02, 3);
+      for (const x of [-2.9, 2.9]) amphora(x, 3, 1.3);
+      for (const z of [-9.5, -5.5]) for (const x of [-5.4, 5.4]) { add(new THREE.CylinderGeometry(0.3, 0.38, 0.5, 10), clay, x, 0.25, z); add(new THREE.SphereGeometry(0.45, 10, 8), mat(0x6f9a58, 0.9), x, 0.8, z); }
+    } else if (v === "basilica") {
+      for (const side of [-1, 1]) for (let k = -3; k <= 3; k++) column(side * (HALL_W / 2 - 1.1), k * 3.6);
+      add(new THREE.BoxGeometry(7.5, 0.35, 3.6), marble, 0, 0.17, -HALL_L / 2 + 2); add(new THREE.BoxGeometry(5.5, 0.35, 2.6), marble, 0, 0.5, -HALL_L / 2 + 1.7);
+      add(new THREE.BoxGeometry(1.1, 0.9, 0.8), mat(0x7a5535, 0.7), 0, 1.1, -HALL_L / 2 + 1.6);
+    } else if (v === "tent") {
+      add(new THREE.BoxGeometry(3.4, 0.9, 1.8), wood, 0, 0.45, -HALL_L / 2 + 1.8); add(new THREE.BoxGeometry(3.0, 0.03, 1.5), mat(0xe9dfc3, 0.9), 0, 0.92, -HALL_L / 2 + 1.8);
+      for (const x of [-4.6, 4.6]) for (const z of [-6, 0, 6]) { add(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6), dark, x, 1.7, z); add(new THREE.BoxGeometry(0.06, 0.7, 0.5), cloth(0xb4543f), x, 3.0, z); }
+      for (const [x, z] of [[-6, 8], [6, 8], [6.4, -8], [-6.4, -8]]) { add(new THREE.CylinderGeometry(0.09, 0.09, 3.2, 6), dark, x, 1.6, z); add(new THREE.ConeGeometry(0.35, 0.8, 8), cloth(0xc9b27c), x, 3.4, z); }
+    } else if (v === "raadhuis") {
+      add(new THREE.BoxGeometry(6.5, 0.45, 3.2), mat(0x8a5f38, 0.7), 0, 0.22, -HALL_L / 2 + 1.8);
+      for (const x of [-1.2, 1.2]) add(new THREE.BoxGeometry(0.9, 0.12, 0.7), mat(0x6b3e2a, 0.6), x, 0.75, -HALL_L / 2 + 1.6);
+      for (const x of [-3, 3]) add(new THREE.BoxGeometry(0.1, 3.4, 0.9), cloth(0x8a3b2f), x, 3.8, -HALL_L / 2 + 0.4);
+    }
+  }
 
   // Het echte Forum Romanum (de 3D-wandeling, toestand 14 n.Chr.) als decor. De zitting speelt op het plein
   // tussen de Lacus Curtius en de tempel van Caesar; de sprekers kijken naar het westen, met de Rostra,
@@ -369,6 +450,12 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
 
   function update(s: State, pickable: boolean, narrated = false) {
     if (s.sc.id !== scenarioId) { scenarioId = s.sc.id; buildBlocks(s); prev = null; }
+    // Het licht schuift mee met de zitting: van ochtend naar avondgloed
+    if (hemiL && sunL) {
+      const t = s.phase === "end" ? 1 : s.rounds > 1 ? (s.round - 1) / (s.rounds - 1) : 0;
+      hemiL.intensity = T.hemi[2] * (1 - 0.2 * t);
+      sunL.color.copy(sunBase).lerp(dusk, t * 0.6); sunL.intensity = T.sun[1] * (1 - 0.22 * t); sunL.position.x = -9 + 16 * t;
+    }
     const leans = Object.fromEntries(s.groups.map((g) => [g.id, g.lean]));
     for (const b of blocks) {
       const g = s.groups.find((x) => x.id === b.id)!;

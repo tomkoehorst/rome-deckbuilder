@@ -1,7 +1,7 @@
 // Effecten tijdens het kaartspel: kaarten die naar een groep vliegen, groepen die reageren,
 // momenten als applaus en geruchten, en de stemming als telling. Alleen weergave: de regels blijven in logic.ts.
 import React, { useEffect, useRef, useState } from "react";
-import { tally, type State } from "./logic";
+import { tally, type Card, type State } from "./logic";
 import { effect } from "../audio/muziek";
 
 export const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -130,41 +130,63 @@ export function ScandalEdge({ scandal, flash }: { scandal: number; flash: number
   );
 }
 
-/** De stemming: groep voor groep wordt geteld, daarna de uitslag. */
+/** De stemming als scène: tromgeroffel, groep voor groep (de duidelijkste eerst, de twijfelaars laatst), een stilte voor de laatste groep, dan de zaal en de uitslag. */
 export function VoteReveal({ s, onDone }: { s: State; onDone: () => void }) {
-  const order = [...s.groups].sort((a, b) => (a.lean === 0 ? 1 : 0) - (b.lean === 0 ? 1 : 0) || b.votes - a.votes);
+  const order = [...s.groups].sort((a, b) => Math.abs(b.lean) - Math.abs(a.lean) || b.votes - a.votes);
+  const L = order.length;
+  // n: 0 = trommels, 1..L = groepen geteld, L+1 = stilte met zaal, L+2 = uitslag
   const [n, setN] = useState(0);
-  const STEP = reducedMotion() ? 500 : 950;
+  const calm = reducedMotion();
   useEffect(() => {
-    if (n > order.length) return;
-    const gr = order[n - 1];
-    if (n > 0 && gr) effect(gr.lean > 0 ? "telJa" : gr.lean < 0 ? "telNee" : "telNeutraal");
-    const t = setTimeout(() => setN(n + 1), n === 0 ? 700 : STEP);
+    if (n === 0) effect("tromgeroffel");
+    else if (n >= 1 && n <= L) { const gr = order[n - 1]; effect(gr.lean > 0 ? "telJa" : gr.lean < 0 ? "telNee" : "telNeutraal"); if (n === L - 1) effect("hartslag"); }
+    else if (n === L + 1) effect("hartslag");
+    else if (n === L + 2) effect(s.result!.won ? "uitslagJa" : "uitslagNee");
+    if (n >= L + 2) return;
+    // elke stap duurt langer naarmate de beslissing dichterbij komt
+    const base = calm ? 500 : 1000;
+    const wait = n === 0 ? (calm ? 700 : 1900) : n === L - 1 ? base * 1.7 : n === L ? base * 2.0 : n === L + 1 ? base * 1.6 : base;
+    const t = setTimeout(() => setN(n + 1), wait);
     return () => clearTimeout(t);
   }, [n]);
-  const counted = order.slice(0, n);
+  const counted = order.slice(0, Math.min(n, L));
   const yes = counted.filter((g) => g.lean > 0).reduce((a, g) => a + g.votes, 0);
   const no = counted.filter((g) => g.lean < 0).reduce((a, g) => a + g.votes, 0);
-  const done = n > order.length;
+  const total = order.reduce((a, g) => a + g.votes, 0);
+  const done = n >= L + 2;
   const r = s.result!;
   const last = counted[counted.length - 1];
+  const next = order[n];
+  const tense = n >= L - 1 && !done;
+  const crowd = r.won ? "Applaus op de banken" : "Gemompel gaat door de zaal";
   return (
-    <div className="absolute inset-0 z-20 flex flex-col items-center justify-end gap-2 bg-gradient-to-t from-black/60 via-black/20 to-transparent p-3 sm:p-5" role="dialog" aria-label="De stemming">
+    <div className={`absolute inset-0 z-20 flex flex-col items-center justify-end gap-2 p-3 transition-colors duration-700 sm:p-5 ${tense ? "bg-gradient-to-t from-black/75 via-black/40 to-black/20" : "bg-gradient-to-t from-black/60 via-black/20 to-transparent"}`} role="dialog" aria-label="De stemming">
       <button className="absolute right-2 top-2 rounded-full bg-panel/95 px-3 py-1.5 text-xs font-bold shadow-soft sm:right-4 sm:top-4" onClick={onDone}>Overslaan</button>
-      {last && !done && (
+      {n === 0 && <div key="roll" className="fx-moment rounded-2xl bg-panel/95 px-6 py-3 text-center shadow-lift"><div className="font-display text-2xl font-bold">De stemming begint…</div><div className="text-sm text-mute">Het wordt stil in de zaal.</div></div>}
+      {last && n <= L && (
         <div key={last.id} className={`fx-moment rounded-2xl px-5 py-2 text-center shadow-lift ${last.lean > 0 ? "bg-sage" : last.lean < 0 ? "bg-coral" : "bg-stone"}`}>
           <div className="font-display text-xl font-bold">{last.name}</div>
           <div className="text-sm font-bold">{last.votes} stemmen · {last.lean > 0 ? s.sc.yes : last.lean < 0 ? s.sc.no : "onthouden zich"}</div>
         </div>
       )}
+      {n >= 1 && n < L && tense && next && <div className="rounded-full bg-black/60 px-4 py-1.5 text-sm font-bold text-white">Nog te tellen: {order.slice(n).map((g) => g.name).join(", ")}…</div>}
+      {n === L + 1 && <div key="stil" className="fx-moment rounded-2xl bg-black/65 px-6 py-3 text-center text-white shadow-lift"><div className="font-display text-xl font-bold">Alle stemmen zijn geteld.</div><div className="text-sm">De voorzitter staat op…</div></div>}
       {done && (
-        <div className={`fx-verdict rounded-3xl px-8 py-4 text-center shadow-lift ${r.won ? "bg-sage" : "bg-coral"}`}>
-          <div className="font-display text-3xl font-bold leading-tight">{r.won ? s.sc.winText : s.sc.loseText}</div>
-        </div>
+        <>
+          <div className="rounded-full bg-black/60 px-4 py-1 text-sm font-bold text-white">{crowd}</div>
+          <div className={`fx-verdict rounded-3xl px-8 py-4 text-center shadow-lift ${r.won ? "bg-sage" : "bg-coral"}`}>
+            <div className="font-display text-3xl font-bold leading-tight">{r.won ? s.sc.winText : s.sc.loseText}</div>
+          </div>
+        </>
       )}
       <div className="w-full max-w-xl rounded-3xl bg-panel/95 p-4 shadow-lift">
         <div className="text-xs font-bold uppercase tracking-wide text-mute">{done ? "De uitslag" : "De stemming: groep voor groep"}</div>
-        <div className="mt-1 grid grid-cols-2 gap-3 text-center">
+        <div className="relative mt-2 flex h-6 overflow-hidden rounded-full bg-stone" role="img" aria-label={`${yes} voor, ${no} tegen`}>
+          <div className="bg-sage transition-all duration-700" style={{ width: `${(yes / total) * 100}%` }} />
+          <div className="ml-auto bg-coral transition-all duration-700" style={{ width: `${(no / total) * 100}%` }} />
+          <div className="absolute inset-y-0 left-1/2 w-0.5 bg-ink/60" />
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-3 text-center">
           <div className="rounded-2xl bg-sage/60 p-2"><div className="text-xs font-bold">{s.sc.yes}</div><div key={yes} className="fx-count font-display text-3xl font-bold">{yes}</div></div>
           <div className="rounded-2xl bg-coral/60 p-2"><div className="text-xs font-bold">{s.sc.no}</div><div key={no} className="fx-count font-display text-3xl font-bold">{no}</div></div>
         </div>
@@ -174,6 +196,37 @@ export function VoteReveal({ s, onDone }: { s: State; onDone: () => void }) {
           ))}
         </div>
         {done && <div className="mt-3 flex justify-end"><button className="btn" autoFocus onClick={onDone}>Verder</button></div>}
+      </div>
+    </div>
+  );
+}
+
+/** Eén gesproken zin bij elke gespeelde kaart: de zaal hoort wat je zegt. */
+export function speechFor(c: Card, mode: "zaal" | "gang", group: string | null, seed: number): { text: string; whisper: boolean } {
+  const e = mode === "zaal" ? c.zaal : c.gang;
+  const g = group ?? "heren";
+  const pick = (a: string[]) => a[(seed + c.id.length * 7) % a.length];
+  if (mode === "gang") return { whisper: true, text: pick([`Tussen ons gezegd, ${g}…`, `Een woord onder vrienden, ${g}: dit hebt u niet van mij.`, `Kom even dichterbij, ${g}. Wat ik nu zeg, blijft onder ons.`]) };
+  let t: string;
+  if (e.scandalDown) t = pick(["Laat de waarheid spreken: mijn naam is zuiver.", "Ik leg mijn eer in uw handen: onderzoek mij."]);
+  else if (e.cancel) t = pick(["Dat plan is niet wat het lijkt, ik ken zijn bedoeling!", "Laat hem zijn plan eerst maar eens verdedigen!"]);
+  else if (e.pledge || e.cashPledge || e.pledgeLeaning) t = pick([`U hebt mijn woord, ${g}: dit komt uw belang ten goede.`, `Ik beloof u, ${g}, dat ik dit niet vergeet.`]);
+  else if (c.rhet === "ex") t = pick(["Hooggeachte aanwezigen, geef mij uw gehoor!", "Mannen van de raad, hoor mij aan."]);
+  else if (c.rhet === "per") t = pick(["Zo besluit ik: kies voor het recht, kies voor Rome!", "Dit is mijn laatste woord: laat uw geweten spreken."]);
+  else if (c.appeal === "traditie") t = pick([`Denk aan de voorouders, ${g}!`, `Wat deden onze vaderen in zo'n geval, ${g}?`]);
+  else if (c.appeal === "geld") t = pick([`Denk aan uw handel, ${g}: de cijfers liegen niet.`, `Rekent u maar na, ${g}: dit loont.`]);
+  else if (c.appeal === "veiligheid") t = pick([`Denk aan de rust in uw stad, ${g}!`, `Wilt u wanorde, ${g}? Ik niet.`]);
+  else if (e.swayAll || e.swayAppeal) t = pick(["Burgers, ik spreek tot u allen!", "Laat niemand hier zwijgen: dit raakt ons allemaal."]);
+  else t = pick([`Luister naar mij, ${g}…`, `${cap(g)}, weeg mijn woorden.`, "Een ogenblik, ik zoek de juiste woorden."]);
+  return { text: t, whisper: false };
+}
+
+export function SpeechBubble({ said }: { said: { key: number; text: string; whisper: boolean } }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3" aria-live="polite">
+      <div key={said.key} className={`fx-moment max-w-md rounded-2xl px-4 py-2 text-center shadow-lift ${said.whisper ? "bg-coral/90 italic" : "bg-panel/95"}`}>
+        <span className="text-[11px] font-bold uppercase tracking-wide text-mute">{said.whisper ? "Jij fluistert" : "Jij zegt"}</span>
+        <div className="font-display text-base font-bold leading-snug">«{said.text}»</div>
       </div>
     </div>
   );
