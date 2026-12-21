@@ -268,7 +268,7 @@ export const TRIAL: Scenario = {
   yes: "Vrijspraak", no: "Schuldig", winText: "Publius is vrijgesproken", loseText: "Publius is veroordeeld", venue: "forum",
 };
 
-export type Setup = { scenario: Scenario; deck: string[]; denarii: number; scandal: number; lean: Record<string, number>; prep: boolean; relics?: string[] };
+export type Setup = { zaalOnly?: boolean; scenario: Scenario; deck: string[]; denarii: number; scandal: number; lean: Record<string, number>; prep: boolean; relics?: string[] };
 
 export type CardInst = { uid: number; id: string };
 export type Phase = "prep" | "play" | "end";
@@ -286,7 +286,7 @@ export type Turn = { round: number; before: number; after: number; apLeft: numbe
 export const margin = (groups: Group[]) => { const t = tally(groups); return t.you - t.cato; };
 
 export type State = {
-  v: 2; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
+  v: 2; zaalOnly?: boolean; sc: Scenario; deck: string[]; phase: Phase; seed: number; rng: number;
   round: number; rounds: number;
   groups: Group[];
   relics: string[];
@@ -339,7 +339,7 @@ export const prepNeeded = (s: State) => Math.min(2, s.prepOffer.length);
 export function newGame(seed: number, setup: Setup = DEFAULT_SETUP): State {
   const sc = setup.scenario;
   const s: State = {
-    v: 2, sc, deck: [...setup.deck], phase: "prep", seed, rng: seed >>> 0, round: 1, rounds: sc.rounds,
+    v: 2, zaalOnly: setup.zaalOnly, sc, deck: [...setup.deck], phase: "prep", seed, rng: seed >>> 0, round: 1, rounds: sc.rounds,
     groups: sc.groups.map((g) => ({ ...g, lean: clamp(g.lean + (setup.lean[g.id] ?? 0)) })),
     relics: [...(setup.relics ?? [])],
     draw: [], hand: [], discard: [], exhausted: [], nextUid: 1, played: 0,
@@ -443,6 +443,7 @@ export function costOf(s: State, c: Card): number {
 }
 export function canPlay(s: State, c: Card, mode: "zaal" | "gang"): string | null {
   if (s.phase !== "play") return "Niet nu";
+  if (mode === "gang" && s.zaalOnly) return "Nog niet";
   if (costOf(s, c) > s.ap) return "Te weinig Auctoritas";
   const e = mode === "zaal" ? c.zaal : c.gang;
   if (e.denarii && e.denarii < 0 && s.denarii < -e.denarii) return `Kost ${-e.denarii} denarii`;
@@ -690,7 +691,7 @@ export function coachMove(s: State): { action: Action; why: string } | null {
   if (s.phase !== "play") return null;
   const base = coachValue(reduce(s, { type: "END_TURN" })) + s.ap * 3;
   let best: { a: Action; v: number; risk?: boolean } | null = null;
-  const showRisk = s.round === 2 && s.scandal === 0 && !s.log.some((l) => l.text.startsWith("In de wandelgang"));
+  const showRisk = !s.zaalOnly && s.round === 2 && s.scandal === 0 && !s.log.some((l) => l.text.startsWith("In de wandelgang"));
   const repair = s.scandal > 0 ? s.hand.find((h) => CARDS[h.id].zaal.scandalDown) : undefined;
   for (const h of s.hand) {
     const c = CARDS[h.id];

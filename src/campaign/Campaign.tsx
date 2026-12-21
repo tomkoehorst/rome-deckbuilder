@@ -195,8 +195,15 @@ export function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
 // ---------- kleuren ----------
 const FCOL: Record<Faction, string> = { opt: "#8E7CC3", pop: "#D9826A", mil: "#5E9C8F" };
 const GOLD = "#D4A537";
+/** In de proloog zie je alleen je eigen streek en de plekken waar je al bent geweest of heen moet. */
+function revealed(w: World, id: string): boolean {
+  if (!inProloog(w)) return true;
+  const cap = HOMES.find((h) => h.prov === w.home?.prov)?.capital;
+  return id === w.home?.prov || id === w.player.loc || (w.chapter! >= 4 && id === cap) || (w.chapter! >= 6 && id === "latium");
+}
 function provColor(w: World, id: string): string {
   const pv = w.provs[id], def = provDef(id);
+  if (!revealed(w, id)) return "#CFC6B0";
   if (pv.owner === "vrij") return "#8F9A7E";
   if (pv.governor === "player" || w.player.conquests.includes(id)) return GOLD;
   if (pv.governor && CHARS.some((c) => c.id === pv.governor)) return FCOL[charDef(pv.governor).faction];
@@ -207,11 +214,11 @@ function mapState(w: World, mode: MapMode): MapState {
   const provs = PROVINCES.map((d) => {
     const pv = w.provs[d.id];
     const gov = pv.governor === "player" ? p.name.split(" ").slice(-1)[0] : pv.governor ? charDef(pv.governor).short : null;
-    return { id: d.id, owner: pv.owner, color: provColor(w, d.id), label: d.name, sub: pv.owner === "vrij" ? d.enemy : gov ?? undefined };
+    return { id: d.id, owner: pv.owner, color: provColor(w, d.id), label: revealed(w, d.id) ? d.name : "", sub: !revealed(w, d.id) ? undefined : pv.owner === "vrij" ? d.enemy : gov ?? undefined };
   });
   const markers: MapState["markers"] = [];
   if (p.alive) markers.push({ id: "player", name: p.name.split(" ").slice(-1)[0], prov: p.loc, color: GOLD, player: true, army: p.office === "proconsul" || p.office === "propraetor", title: p.office ? OFFICE_LABEL[p.office] : undefined });
-  for (const c of CHARS) {
+  for (const c of inProloog(w) ? [] : CHARS) {
     const st = w.chars[c.id]; if (!st.alive) continue;
     markers.push({ id: c.id, name: c.short, prov: st.loc, color: FCOL[c.faction], army: st.office === "proconsul" || st.office === "propraetor", title: st.office ? OFFICE_LABEL[st.office] : undefined });
   }
@@ -409,7 +416,7 @@ function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void
           <span className="block text-xs text-mute">{a.detail}</span>
         </span>
         <span className="shrink-0">
-          {a.disabled ? <Tag tone="bg-stone">{a.disabled}</Tag> : a.id === "none" ? null : noAp ? <Tag tone="bg-stone">Geen acties</Tag> : <Tag tone="bg-butter">{options ? "Kies…" : "1 actie"}</Tag>}
+          {a.disabled ? <Tag tone="bg-stone">{a.disabled}</Tag> : a.id === "none" ? null : noAp && !inProloog(w) ? <Tag tone="bg-stone">Geen acties</Tag> : inProloog(w) ? null : <Tag tone="bg-butter">{options ? "Kies…" : "1 actie"}</Tag>}
         </span>
       </button>
       {open && options && (
@@ -428,7 +435,7 @@ function ActionButton({ a, w, d }: { a: ActionDef; w: World; d: (a: Act) => void
 
 function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void; fly: (id: string) => void; openForum: () => void }) {
   const id = w.selected, def = provDef(id), pv = w.provs[id];
-  const here = CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].loc === id);
+  const here = inProloog(w) ? [] : CHARS.filter((c) => w.chars[c.id].alive && w.chars[c.id].loc === id);
   const acts = actionsFor(w, id);
   const p = w.player;
   const gov = pv.governor === "player" ? "Jij" : pv.governor ? charDef(pv.governor).short : null;
@@ -460,7 +467,7 @@ function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void
           {(w.estates.includes(id) || w.patron.includes(id) || w.buildings.some((b) => b.prov === id && b.owner === "player")) && (
             <p className="mt-1.5 font-semibold">Van jou: {[w.estates.includes(id) && "een landgoed", w.patron.includes(id) && "beschermheer van de stad", ...w.buildings.filter((b) => b.prov === id && b.owner === "player").map((b) => BUILDS.find((x) => x.id === b.kind)!.name.toLowerCase())].filter(Boolean).join(", ")}</p>
           )}
-          {cityOf(id) && <Plattegrond w={w} prov={id} d={d} />}
+          {cityOf(id) && !inProloog(w) && <Plattegrond w={w} prov={id} d={d} />}
         </div>
       )}
       {id === "latium" && (
@@ -482,7 +489,7 @@ function ProvincePanel({ w, d, fly, openForum }: { w: World; d: (a: Act) => void
 function PeoplePanel({ w, d, fly }: { w: World; d: (a: Act) => void; fly: (id: string) => void }) {
   return (
     <ul className="grid grid-cols-2 gap-2">
-      {CHARS.map((c) => {
+      {(inProloog(w) ? [] : CHARS).map((c) => {
         const st = w.chars[c.id];
         const mood = st.rel >= 2 ? "Vriend" : st.rel <= -2 ? "Vijand" : st.rel > 0 ? "Welgezind" : st.rel < 0 ? "Koel" : "Neutraal";
         return (
@@ -950,7 +957,7 @@ function CreateScreen({ s, d }: { s: Saved; d: (a: Act) => void }) {
   if (c.step === 0) body = (
     <>
       <h2 className="font-display text-2xl font-bold">Wie ben je?</h2>
-      <p>Rome, 75 v.Chr. Je bent 25 en droomt van het consulaat. Kies je afkomst.</p>
+      <p>Je bent een jonge man uit een provinciestadje. Rome is ver weg, maar je droomt van het consulaat. Kies je afkomst.</p>
       <div className="mt-3 grid gap-3 md:grid-cols-3">{CHARACTERS.map((o) => <Opt key={o.id} title={o.title} text={o.text} tags={[...bonusText(o.bonus), ...(o.flavor ? [o.flavor] : [])]} onClick={() => d({ t: "PICK", opt: o, key: "char" })} />)}</div>
     </>
   );

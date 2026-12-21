@@ -4,7 +4,7 @@
 import { SKILLS, SKILL_MAX, type Skill } from "../zitting/proloog";
 import { startDeck, rewardOffers, MIN_DECK, type Offer } from "./deck";
 import { RELICS } from "../zitting/relics";
-import { CARDS } from "../zitting/logic";
+import { CARDS, effectText } from "../zitting/logic";
 import { initFamily, familyYear, familyEvent, familyChoice, succeed, marry, brideOptions, dynastyScore, spouseOf, type Kin } from "./family";
 import {
   ensurePolitics, initPolitics, politicsCards, politicsQueue, politicsEvent, politicsChoice, politicsResolve, politicsTrial, politicsYear,
@@ -300,15 +300,16 @@ export const UPGRADE_COST = 30;
 /** Kan deze kaart nog verbeterd worden? */
 export const canUpgrade = (id: string) => !id.endsWith("+") && !!CARDS[id + "+"];
 
-function gainSkill(w: World, sk: Skill, n = 1, why = "") {
-  const p = w.player;
+function gainSkill(w: World, sk: Skill, n = 1, why = ""): string | null {
+  const p = w.player; let got: string | null = null;
   const before = p.skills[sk];
   p.skills[sk] = Math.min(SKILL_MAX, p.skills[sk] + n);
   if (p.skills[sk] > before) {
     const def = SKILLS.find((s) => s.id === sk)!;
-    for (let i = before; i < p.skills[sk]; i++) if (def.cards[i]) ownDeck(w).push(def.cards[i]);
+    for (let i = before; i < p.skills[sk]; i++) if (def.cards[i]) { ownDeck(w).push(def.cards[i]); got = def.cards[i]; }
     news(w, `${why ? why + ": " : ""}+${p.skills[sk] - before} ${def.name}. Nieuwe kaart: ${def.cards[p.skills[sk] - 1] ? cardName(def.cards[p.skills[sk] - 1]) : "—"}.`, "good");
   }
+  return got;
 }
 let cardName = (id: string) => id;
 export function setCardNamer(f: (id: string) => string) { cardName = f; }
@@ -372,6 +373,7 @@ export const canTravel = (w: World) => w.player.office !== "propraetor" && w.pla
 export const overSea = (a: string, b: string) => [a, b].some((x) => provDef(x).kind === "provincia" && x !== "cisalpina");
 
 /** De begeleide proloog: je begint als nobody in een klein stadje en bereikt in zes stappen Rome. */
+export const TEACHER = "Lucius Varro";
 export const HOMES = [
   { town: "Arretium", prov: "etruria", capital: "umbria" },
   { town: "Asculum", prov: "umbria", capital: "etruria" },
@@ -396,7 +398,7 @@ function chapterActions(w: World, provId: string): ActionDef[] {
   const home = w.home!.prov, cap = capitalOf(w);
   const free = "Kost geen actie.";
   switch (ch) {
-    case 1: return provId === home ? [{ id: "c1", label: "Help je oom met het grensgeschil", detail: `Je leraar ${LEERWEG_LERAAR} speelt de zaak voor; jij kijkt mee en leert. ${free}`, kind: "prov" }] : [];
+    case 1: return provId === home ? [{ id: "c1", label: "Help je oom met het grensgeschil", detail: `Je leraar ${TEACHER} speelt de zaak voor; jij kijkt mee en leert. ${free}`, kind: "prov" }] : [];
     case 2: return provId === home ? [
       { id: "c2les", label: "Volg de redenaarsles", detail: `Je leert een eerste kaart voor je stapel. ${free}`, kind: "prov", disabled: w.flags.c2les ? "Les gevolgd" : undefined },
       { id: "c2zaak", label: "Verdedig je buurman", detail: `Je eerste eigen zaak, met tips onderweg. ${free}`, kind: "prov", disabled: !w.flags.c2les ? "Volg eerst de les" : undefined }] : [];
@@ -1147,7 +1149,12 @@ export function wreduce(prev: World, a: WAction): World {
       const lines: string[] = [];
       switch (a.id) {
         case "c1": w.encounter = { kind: "trial", role: "demo", who: "publius", source: "act" }; w.phase = "encounter"; break;
-        case "c2les": { w.flags.c2les = true; gainSkill(w, p.lifestyle, 1, "Je leert van je leraar"); lines.push("Je stapel groeit met een kaart."); break; }
+        case "c2les": {
+          w.flags.c2les = true;
+          let got = gainSkill(w, p.lifestyle, 1, "Je leert van je leraar");
+          if (!got) { got = "exemplum"; ownDeck(w).push(got); }
+          lines.push(`Nieuwe kaart voor je stapel: ${CARDS[got].name}. In de zaal: ${effectText(CARDS[got], "zaal")}`); break;
+        }
         case "c2zaak": case "c3raad": case "c5proces": case "c6zaak":
           w.encounter = { kind: "trial", role: "tutorial", who: "publius", source: "act", claim: a.id === "c2zaak" ? "c2" : a.id === "c3raad" ? "c3" : a.id === "c5proces" ? "c5" : "c6" };
           w.phase = "encounter"; break;
@@ -1250,7 +1257,7 @@ export function wreduce(prev: World, a: WAction): World {
         // Je leraar speelde, jij keek: geen beloning, wel de volgende stap
         if (inProloog(w)) {
           w.chapter = 2;
-          w.lastResult = { title: "Je leraar heeft gesproken", lines: [`${LEERWEG_LERAAR} legt uit: eerst een Opening, dan een Argument bij een groep waarvan het belang past, dan een Slot voor het applaus.`, `Volgende stap: ${CHAPTER_GOAL[2](w).title}.`], good: true };
+          w.lastResult = { title: "Je leraar heeft gesproken", lines: [`${TEACHER} legt uit: eerst een Opening, dan een Argument bij een groep waarvan het belang past, dan een Slot voor het applaus.`, `Volgende stap: ${CHAPTER_GOAL[2](w).title}.`], good: true };
           w.phase = "turn"; return w;
         }
         w.leerweg = 1;
