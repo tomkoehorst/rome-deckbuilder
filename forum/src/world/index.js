@@ -7,6 +7,7 @@ import { LAYOUT, groundHeightAt } from '../shared/layout.js';
 import { Materials } from '../render/materials.js';
 import { Builder, T, boxB, lathe } from './builder.js';
 import { statueProto, pedestal, column } from './arch.js';
+import { upgradeScans } from './scans.js';
 import * as B from './buildings.js';
 import { buildGround, buildPaving, buildVegetation, buildCity } from './terrain.js';
 import { buildCrowd } from './crowd.js';
@@ -132,6 +133,8 @@ export function buildWorld(scene) {
   const crowd = buildCrowd(scene, mats, { count: q === 'low' ? 120 : 260 });
   // statische objecten: matrices één keer berekenen
   scene.traverse((o) => { if (o.isMesh && o.parent && o.parent !== scene && !o.isInstancedMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
+  // gescande beelden en kapitelen laden en de zelfgebouwde vormen vervangen (op de achtergrond)
+  upgradeScans(scene);
 
   return {
     buildings,
