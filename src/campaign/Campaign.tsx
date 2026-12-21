@@ -107,8 +107,34 @@ export function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
       {rw.lines.length > 0 && <ul className="mt-2 grid gap-1.5">{rw.lines.map((l, i) => <li key={i} className="rounded-xl bg-sage/60 px-3 py-1.5 text-sm">{l}</li>)}</ul>}
       <h3 className="mt-4 font-display text-lg font-bold">Kies een bouwplan voor je stapel</h3>
       <p className="text-sm text-mute">Een winnende stapel is geen hoop losse kaarten maar een richting. Kies waar je naartoe groeit: kaarten van hetzelfde plan versterken elkaar. Je mag ook niets nemen; een kleine stapel trekt vaker je beste kaarten.</p>
-      <div className="mt-3 rounded-2xl bg-bg p-3">
-        <h4 className="font-bold">Je stapel nu ({mine.length} kaarten)</h4>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        {rw.offers.map((o, i) => {
+          const info = PLAN_INFO[o.plan], have = planCount(mine, o.plan);
+          const fit = have >= 4 ? "Sterke match: dit plan is al je motor." : have >= 2 ? "Past: je hebt al een begin van dit plan." : have === 1 ? "Een zijpad: je hebt maar één kaart van dit plan." : "Een nieuwe richting: je stapel heeft dit plan nog niet.";
+          return (
+            <button key={i} onClick={() => { setOffer(offer === i ? null : i); setIdx(null); }} aria-pressed={offer === i}
+              className={`flex flex-col justify-start rounded-2xl bg-panel p-3 text-left shadow-soft ${offer === i ? "outline outline-4 outline-ink" : ""}`} style={{ borderTop: `6px solid ${info.color}` }}>
+              <div className="font-display text-lg font-bold">{info.name}</div>
+              <p className="mt-1 text-xs text-mute">{info.what}</p>
+              <p className="mt-2 text-xs font-bold">{fit} ({have} nu in je stapel)</p>
+              {(() => { const up = o.cards.reduce((n, id) => n + (CARDS[id].gang.scandal ?? 0), 0), down = o.cards.reduce((n, id) => n + (CARDS[id].zaal.scandalDown ?? 0), 0); return up || down ? <p className="mt-1 text-xs">Schandaal in deze kaarten: <b>{up ? `+${up} in de wandelgang` : "geen"}</b>{down ? <>, <b>−{down} herstel</b></> : null}</p> : null; })()}
+              <div className={`mt-2 rounded-full px-3 py-1 text-center text-sm font-bold ${offer === i ? "bg-ink text-bg" : "bg-stone"}`}>{offer === i ? "Gekozen" : `Neem ${o.cards.length === 1 ? "deze kaart" : `deze ${o.cards.length} kaarten`}${o.relic ? " en de relic" : ""}`}</div>
+              <div className="mt-2 grid gap-2">
+                {o.cards.map((id) => <CardFace key={id} c={CARDS[id]} s={null} selected={null} />)}
+                {o.relic && (
+                  <div className="rounded-2xl bg-butter p-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-mute">Relic</div>
+                    <div className="font-display text-[15px] font-bold leading-tight">{RELICS[o.relic].name}</div>
+                    <div className="text-sm">{RELICS[o.relic].text}</div>
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <details className="mt-3 rounded-2xl bg-bg p-3">
+        <summary className="cursor-pointer font-bold">Je stapel nu ({mine.length} kaarten): {PLAN_IDS.map((pl) => `${PLAN_INFO[pl].name} ${planCount(mine, pl)}`).join(" · ")}</summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {[...PLAN_IDS, null].map((pl) => {
             const ids = mine.filter((id) => (CARDS[id]?.plan ?? null) === pl);
@@ -129,31 +155,7 @@ export function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
         </div>
         {relicSources(w).length > 0 && <p className="mt-2 text-xs"><b>Relics:</b> {relicSources(w).map((r) => RELICS[r.id].name).join(", ")}</p>}
         <p className="mt-2 text-xs text-mute">Het getal achter een kaart is wat ze kost. Een plan met 4 of meer kaarten werkt als een motor; bij 1 of 2 kaarten is een nieuw plan een vraagteken.</p>
-      </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        {rw.offers.map((o, i) => {
-          const info = PLAN_INFO[o.plan], have = planCount(mine, o.plan);
-          const fit = have >= 4 ? "Sterke match: dit plan is al je motor." : have >= 2 ? "Past: je hebt al een begin van dit plan." : have === 1 ? "Een zijpad: je hebt maar één kaart van dit plan." : "Een nieuwe richting: je stapel heeft dit plan nog niet.";
-          return (
-            <button key={i} onClick={() => { setOffer(offer === i ? null : i); setIdx(null); }} aria-pressed={offer === i}
-              className={`rounded-2xl bg-panel p-3 text-left shadow-soft ${offer === i ? "outline outline-4 outline-ink" : ""}`} style={{ borderTop: `6px solid ${info.color}` }}>
-              <div className="font-display text-lg font-bold">{info.name} <span className="text-xs font-normal italic text-mute">{info.latin}</span></div>
-              <p className="mt-1 text-xs text-mute">{info.what}</p>
-              <p className="mt-2 text-xs font-bold">{fit} ({have} nu in je stapel)</p>
-              <div className="mt-2 grid gap-2">
-                {o.cards.map((id) => <CardFace key={id} c={CARDS[id]} s={null} selected={null} />)}
-                {o.relic && (
-                  <div className="rounded-2xl bg-butter p-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-mute">Relic</div>
-                    <div className="font-display text-[15px] font-bold leading-tight">{RELICS[o.relic].name}</div>
-                    <div className="text-sm">{RELICS[o.relic].text}</div>
-                  </div>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      </details>
       <h3 className="mt-2 font-display text-lg font-bold">En daarna: één kaart bijschaven</h3>
       <div className="mt-2 flex flex-wrap gap-2">
         <button aria-pressed={op === "upgrade"} disabled={poor} onClick={() => chooseOp("upgrade")}
@@ -182,7 +184,7 @@ export function RewardModal({ w, d }: { w: World; d: (a: Act) => void }) {
           {sel && op === "remove" && <p className="mt-2 rounded-xl bg-bg px-3 py-2 text-sm"><b>{CARDS[sel].name}</b> verdwijnt uit je stapel.</p>}
         </>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="sticky bottom-0 mt-4 flex flex-wrap items-center gap-3 bg-panel py-2">
         <button className="btn" autoFocus onClick={done}>{chosen || sel ? "Klaar" : "Niets nemen, verder"}</button>
         <span className="text-sm text-mute">{[chosen && `+ ${[...chosen.cards.map((c) => CARDS[c].name), ...(chosen.relic ? [RELICS[chosen.relic].name] : [])].join(", ")}`, sel && (op === "upgrade" ? `${CARDS[sel].name} verbeteren` : `${CARDS[sel].name} schrappen`)].filter(Boolean).join(" · ")}</span>
       </div>
