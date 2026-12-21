@@ -51,8 +51,10 @@ function parse(buf) {
 const loads = new Map();
 function load(key) {
   if (!loads.has(key)) {
-    loads.set(key, fetch(baseUrl() + SCANS[key].file)
-      .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    // sommige hosts (zoals artifacts) serveren geen .bin: dan staat het bestand ook als <naam>.bin.txt
+    const url = baseUrl() + SCANS[key].file;
+    const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+    loads.set(key, get(url).catch(() => get(url + '.txt'))
       .then(parse));
   }
   return loads.get(key);
