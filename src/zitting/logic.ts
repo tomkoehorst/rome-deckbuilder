@@ -684,36 +684,46 @@ const coachValue = (s: State) => {
   for (const g of s.groups) v += g.votes * (g.lean * 0.2 + Math.min(g.pledge, 3) * 0.08);
   return v - s.scandal * 30 + s.speech * 6;
 };
-/** De volgende zet van de leraar (alleen de zaalkant) met uitleg. `null` = beurt beëindigen. */
+/** De volgende zet van de leraar met uitleg (één zin). `null` = beurt beëindigen.
+ *  Hij laat één keer het risico zien (een wandelgangkaart met Schandaal) en daarna het herstel (Reinigingsoffer). */
 export function coachMove(s: State): { action: Action; why: string } | null {
   if (s.phase !== "play") return null;
   const base = coachValue(reduce(s, { type: "END_TURN" })) + s.ap * 3;
-  let best: { a: Action; v: number } | null = null;
+  let best: { a: Action; v: number; risk?: boolean } | null = null;
+  const showRisk = s.round === 2 && s.scandal === 0 && !s.log.some((l) => l.text.startsWith("In de wandelgang"));
+  const repair = s.scandal > 0 ? s.hand.find((h) => CARDS[h.id].zaal.scandalDown) : undefined;
   for (const h of s.hand) {
     const c = CARDS[h.id];
-    if (canPlay(s, c, "zaal")) continue;
-    const n = needsTarget(c, "zaal");
-    const opts: Action[] = n === "group" ? s.groups.map((g) => ({ type: "PLAY", uid: h.uid, mode: "zaal", target: g.id }) as Action)
-      : n === "intent" ? s.intents.map((it, i) => (it.cancelled || it.kind === "expose" ? null : ({ type: "PLAY", uid: h.uid, mode: "zaal", intent: i } as Action))).filter(Boolean) as Action[]
-      : [{ type: "PLAY", uid: h.uid, mode: "zaal" }];
-    for (const a of opts) {
-      const nx = reduce(s, a); if (nx === s) continue;
-      const v = coachValue(reduce(nx, { type: "END_TURN" })) + nx.ap * 3;
-      if (v > base && (!best || v > best.v)) best = { a, v };
+    for (const mode of ["zaal", "gang"] as const) {
+      const risky = mode === "gang";
+      if (risky && !(showRisk && c.gang.scandal === 1 && c.gang.sway)) continue;
+      if (canPlay(s, c, mode)) continue;
+      const n = needsTarget(c, mode);
+      const opts: Action[] = n === "group" ? s.groups.map((g) => ({ type: "PLAY", uid: h.uid, mode, target: g.id }) as Action)
+        : n === "intent" ? s.intents.map((it, i) => (it.cancelled || it.kind === "expose" ? null : ({ type: "PLAY", uid: h.uid, mode, intent: i } as Action))).filter(Boolean) as Action[]
+        : [{ type: "PLAY", uid: h.uid, mode }];
+      for (const a of opts) {
+        const nx = reduce(s, a); if (nx === s) continue;
+        let v = coachValue(reduce(nx, { type: "END_TURN" })) + nx.ap * 3;
+        if (risky) v += 40;                                   // de leraar neemt dit risico bewust, één keer
+        if (repair && h.uid === repair.uid) v += 80;          // en herstelt het meteen daarna
+        if (v > base && (!best || v > best.v)) best = { a, v, risk: risky };
+      }
     }
   }
   if (!best) return null;
   const a = best.a as Extract<Action, { type: "PLAY" }>;
   const card = CARDS[s.hand.find((h) => h.uid === a.uid)!.id];
   const g = a.target ? groupOf(s, a.target) : null;
-  const bits: string[] = [`Je leraar speelt "${card.name}"${g ? ` bij ${g.name}` : ""}.`];
-  if (card.rhet === "ex") bits.push("Een Opening begint de toespraak; zonder Opening geeft een Slot later geen applaus.");
-  else if (card.rhet === "arg") bits.push(s.speech >= 1 ? "Het Argument volgt op de Opening: nu is de toespraak halverwege." : "Een Argument werkt het best na een Opening.");
-  else if (card.rhet === "per") bits.push(s.speech === 2 ? "Het Slot rondt de toespraak af: dat geeft applaus (+1 bij elke groep die hij toesprak)." : "Een Slot.");
-  if (g && card.appeal && g.interest === card.appeal) bits.push(`${g.name} hecht aan ${INTEREST_LABEL[card.appeal]}, net als de kaart: dubbel effect.`);
-  else if (g && g.pledge < 1 && card.zaal.pledge) bits.push("Een toezegging vangt een aanval van de tegenstander op.");
-  if (card.zaal.cancel) bits.push(`Zo verijdelt hij een plan van ${s.sc.foe}.`);
-  if (card.zaal.draw) bits.push("Hij trekt er een kaart bij.");
-  return { action: best.a, why: bits.join(" ") };
+  const name = a.mode === "gang" ? card.gangName : card.name;
+  let why: string;
+  if (a.mode === "gang") why = `Hij kiest "${name}" in de wandelgang: sterker, maar +1 Schandaal. Kijk naar de rode meter.`;
+  else if (card.zaal.scandalDown) why = `"${name}": het Reinigingsoffer haalt het Schandaal weer weg. Risico nemen mag, als je het kunt herstellen.`;
+  else if (card.rhet === "ex") why = `Hij opent met "${name}": een Opening begint de toespraak${g ? ` bij ${g.name}` : ""}.`;
+  else if (card.rhet === "arg") why = g && card.appeal && g.interest === card.appeal ? `"${name}" bij ${g.name}: hun belang past bij de kaart, dus dubbel effect.` : `"${name}" als Argument, na zijn Opening.`;
+  else if (card.rhet === "per") why = s.speech === 2 ? `Het Slot "${name}" rondt de toespraak af en geeft applaus bij elke groep die hij toesprak.` : `"${name}" als Slot.`;
+  else if (card.zaal.cancel) why = `"${name}": hij verijdelt een plan van ${s.sc.foe}.`;
+  else why = `Hij speelt "${name}"${g ? ` bij ${g.name}` : ""}.`;
+  return { action: best.a, why };
 }
 export const coachEndWhy = (s: State) => `Zijn Auctoritas is op, of er is niets nuttigs meer te spelen. Hij beëindigt de beurt: nu voert ${s.sc.foe} zijn plannen uit (zie het rode vak) en begint een nieuwe beurt.`;
