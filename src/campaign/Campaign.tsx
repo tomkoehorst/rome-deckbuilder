@@ -326,17 +326,19 @@ function Plattegrond({ w, prov, d }: { w: World; prov: string; d: (a: Act) => vo
         {Array.from({ length: GRID }, (_, i) => {
           const b = list.find((x) => x.slot === i);
           if (b) {
-            const mine = b.owner === "player", def = buildDef(b.kind), price = Math.round(def.cost * 1.5);
-            const canReclaim = !mine && here && !usedBuild && p.denarii >= price;
+            const mine = b.owner === "player", def = buildDef(b.kind);
+            const canReclaim = !mine && here && !usedBuild;
             return (
               <button key={i} className={`flex aspect-square items-center justify-center rounded-lg border-2 text-lg ${mine ? "border-ink bg-butter" : "border-stone bg-lav"}`}
-                title={`${def.name}${mine ? " (van jou)" : ` (van ${charDef(b.owner).short}${canReclaim ? `, terugkopen ${price} denarii` : ""})`}`}
+                title={`${def.name}${mine ? " (van jou)" : ` (van ${charDef(b.owner).short}${canReclaim ? `, klik om het terug te eisen in een proces` : ""})`}`}
                 onClick={() => { if (canReclaim) act(`reclaim:${i}`); }} aria-label={def.name}>{BUILD_ICON[b.kind]}</button>
             );
           }
           return <button key={i} className="aspect-square rounded-lg border-2 border-dashed border-stone text-mute disabled:opacity-40" disabled={!here || usedBuild} onClick={() => setPick(pick === i ? null : i)} aria-label="Leeg vakje">+</button>;
         })}
       </div>
+      {relicSources(w).filter((x) => x.from.startsWith("buren") && list.some((b) => x.from.includes(buildDef(b.kind).name))).map((x) => <p key={x.id} className="mt-1 text-xs text-mute">{x.from}: {RELICS[x.id]?.name}</p>)}
+      <p className="mt-1 text-xs text-mute">Buren versterken elkaar: tempel en basiliek, haven en markt, theater en markt, aquaduct en badhuis.</p>
       {pick !== null && (
         <ul className="mt-2 grid gap-1 text-sm">
           {BUILDS.map((b) => {
