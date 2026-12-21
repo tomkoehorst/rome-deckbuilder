@@ -2,12 +2,14 @@
 // momenten als applaus en geruchten, en de stemming als telling. Alleen weergave: de regels blijven in logic.ts.
 import React, { useEffect, useRef, useState } from "react";
 import { tally, type State } from "./logic";
+import { effect } from "../audio/muziek";
 
 export const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 /** Laat een kaart van de hand naar een doel vliegen (een groep, een plan, of de zaal). */
 export function flyCard(from: Element | null, to: Element | null, label: string, tone: "zaal" | "gang") {
+  effect(tone === "gang" ? "kaartGang" : "kaartZaal");   // geluid ook bij verminderde beweging
   if (!from || reducedMotion()) return;
   const a = from.getBoundingClientRect();
   let b = to?.getBoundingClientRect();
@@ -56,8 +58,10 @@ export function useFx(s: State, narrating: boolean) {
       if (d || grp.pledge !== o.pledge) g[grp.id] = { key: seq.current++, d, match: txt.some((t) => t.includes("raakt hun belang") && t.includes(grp.name)), absorbed: grp.pledge > o.pledge };
     }
     if (Object.keys(g).length) setGroups((x) => ({ ...x, ...g }));
-    if (s.scandal > p.scandal) setFlash(seq.current++);
-    const say = (m: Omit<Moment, "key">) => setMoment({ ...m, key: seq.current++ });
+    // geluid per groep: een dubbele treffer, een toezegging, of een stap op of neer (kleine vertraging zodat ze niet over elkaar vallen)
+    Object.values(g).forEach((x, i) => setTimeout(() => effect(x.match && x.d > 0 ? "raak" : x.absorbed && x.d === 0 ? "toezegging" : x.d > 0 ? "groepOp" : "groepNeer"), 380 + i * 140));
+    if (s.scandal > p.scandal) { setFlash(seq.current++); effect("schandaal"); }
+    const say = (m: Omit<Moment, "key">) => { setMoment({ ...m, key: seq.current++ }); setTimeout(() => effect(m.kind), 250); };
     const before = tally(p.groups), now = tally(s.groups);
     if (txt.some((t) => t.startsWith("Er gaan geruchten"))) say({ kind: "gerucht", title: "Er wordt gefluisterd…", text: "Geruchten over je wandelgang gaan door de zaal. Traditie en Eer keren zich af." });
     else if (txt.some((t) => t.startsWith("Applaus"))) say({ kind: "applaus", title: "Applaus!", text: "Je toespraak is af. Elke groep die je toesprak schuift een stap naar je toe." });
@@ -70,6 +74,7 @@ export function useFx(s: State, narrating: boolean) {
   useEffect(() => {
     if (!narrating && s.phase === "play" && s.round === s.rounds && s.round > 1 && lastShown.current !== s.seed) {
       lastShown.current = s.seed;
+      effect("laatste");
       setMoment({ key: seq.current++, kind: "laatste", title: "Laatste beurt", text: "Hierna wordt er gestemd. Alles wat je nog hebt, moet nu op tafel." });
     }
   }, [narrating, s.round, s.phase, s.rounds, s.seed]);
@@ -132,6 +137,8 @@ export function VoteReveal({ s, onDone }: { s: State; onDone: () => void }) {
   const STEP = reducedMotion() ? 500 : 950;
   useEffect(() => {
     if (n > order.length) return;
+    const gr = order[n - 1];
+    if (n > 0 && gr) effect(gr.lean > 0 ? "telJa" : gr.lean < 0 ? "telNee" : "telNeutraal");
     const t = setTimeout(() => setN(n + 1), n === 0 ? 700 : STEP);
     return () => clearTimeout(t);
   }, [n]);

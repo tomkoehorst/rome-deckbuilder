@@ -557,6 +557,42 @@ export function slot(won: boolean) {
   }
 }
 
+// ---------- geluidseffecten bij kaartmomenten: zelfde context, galm en instrumenten, volgen dezelfde instelling ----------
+export type Effect =
+  | "kaartZaal" | "kaartGang" | "groepOp" | "groepNeer" | "raak" | "toezegging"
+  | "applaus" | "gerucht" | "meerderheid" | "kwijt" | "verijdeld" | "laatste" | "schandaal"
+  | "telJa" | "telNee" | "telNeutraal" | "tegenstander";
+
+export function effect(naam: Effect) {
+  if (!ctx || !master || !galm || !gewekt) return;
+  const nu = ctx.currentTime + 0.02, bus = maakBus(0.3);
+  bus.droog.gain.value = 1;
+  setTimeout(() => { bus.droog.disconnect(); bus.nat.disconnect(); }, 5000);
+  const t = nu;
+  switch (naam) {
+    case "kaartZaal": tek(bus, t, 0.35, -0.1); lier(bus, t + 0.35, 69, 0.3, 0.1); break;          // kaart op tafel: tik en lierslag
+    case "kaartGang": tek(bus, t, 0.3, 0.3); tek(bus, t + 0.07, 0.2, 0.35); lier(bus, t + 0.3, 62, 0.28, 0.3); break;  // fluisterend in de wandelgang
+    case "groepOp": lier(bus, t, 64, 0.4, -0.2); lier(bus, t + 0.09, 69, 0.4, 0); lier(bus, t + 0.18, 73, 0.35, 0.2); break;
+    case "groepNeer": lier(bus, t, 69, 0.4, 0.2); lier(bus, t + 0.1, 64, 0.38, 0); lier(bus, t + 0.2, 58, 0.35, -0.2); break;
+    case "raak": dum(bus, t, 0.5); [64, 69, 73, 76].forEach((m, k) => lier(bus, t + 0.05 + k * 0.05, m, 0.45, k / 3 - 0.5)); sistrum(bus, t + 0.2, 0.3); break;
+    case "toezegging": dum(bus, t, 0.35); lier(bus, t + 0.05, 57, 0.35, 0); lier(bus, t + 0.05, 64, 0.3, 0.1); break;
+    case "applaus":
+      // klappende handen: veel korte ruisstoten die aanzwellen en uitsterven
+      for (let k = 0; k < 46; k++) { const tk = t + Math.pow(k / 46, 0.8) * 1.6 + Math.random() * 0.03; tek(bus, tk, 0.18 * Math.sin(Math.PI * Math.min(1, 0.15 + k / 46)) + 0.04, Math.random() * 1.6 - 0.8); }
+      sistrum(bus, t + 0.1, 0.2); break;
+    case "gerucht": for (let k = 0; k < 7; k++) sistrum(bus, t + k * 0.11 + Math.random() * 0.04, 0.12, Math.random() * 1.4 - 0.7); bourdon(bus, t, 1.4, [45], 0.3); break;
+    case "meerderheid": cornu(bus, t, 0.35, 62, 0.5, 0); cornu(bus, t + 0.4, 0.9, 69, 0.55, 0.1); dum(bus, t + 0.4, 0.6); break;
+    case "kwijt": cornu(bus, t, 0.4, 62, 0.4, 0); cornu(bus, t + 0.45, 0.9, 55, 0.4, -0.1); break;
+    case "verijdeld": tek(bus, t, 0.6, 0); dum(bus, t + 0.1, 0.6); lier(bus, t + 0.12, 74, 0.5, 0.2); lier(bus, t + 0.2, 81, 0.35, -0.2); break;
+    case "laatste": dum(bus, t, 0.8); dum(bus, t + 0.55, 0.8); dum(bus, t + 1.1, 0.9); bourdon(bus, t, 2.2, [38, 45], 0.5); break;
+    case "schandaal": dum(bus, t, 0.8); bourdon(bus, t, 1.2, [40, 41], 0.5); sistrum(bus, t + 0.05, 0.25); break;   // schurende kleine secunde
+    case "telJa": lier(bus, t, 69, 0.45, -0.3); break;
+    case "telNee": lier(bus, t, 55, 0.5, 0.3); dum(bus, t, 0.25); break;
+    case "telNeutraal": tek(bus, t, 0.35, 0); break;
+    case "tegenstander": dum(bus, t, 0.5); tek(bus, t + 0.12, 0.35, 0.2); break;
+  }
+}
+
 // ---------- opname: speelt een stuk offline af naar een AudioBuffer (voor tests en om te beluisteren) ----------
 export async function opname(stuk: Stuk | "zege" | "nederlaag", sec: number, spn = 0): Promise<AudioBuffer> {
   const bewaard = { ctx, master, galm, ruis, loopt, stilTot, sp, inst };
