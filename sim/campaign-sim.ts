@@ -1,6 +1,6 @@
 declare const process: { env: Record<string, string | undefined> };
-import { newWorld, wreduce, actionsFor, LAWS, CHARS, BUILDS, PROV_INFO, canUpgrade, deckOf, type World } from "../src/campaign/world";
-import { planCount, type Offer } from "../src/campaign/deck";
+import { newWorld, wreduce, actionsFor, LAWS, CHARS, BUILDS, PROV_INFO, canUpgrade, deckOf, relicsOf, tries, type World } from "../src/campaign/world";
+import { planCount, PLAN_IDS, type Offer } from "../src/campaign/deck";
 import { buildEncounter } from "../src/campaign/encounters";
 import { newGame, reduce, CARDS, needsTarget, canPlay, type State } from "../src/zitting/logic";
 
@@ -66,10 +66,21 @@ for (let i = 0; i < N; i++) {
   const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   let w: World = newWorld(i + 1, { name: "Aulus Fabricius", origin: "novus", skills: { spreken: 2, recht: 0, handel: 1, krijg: 1, faam: 0, sluw: 0 }, denarii: 50, lifestyle: (["spreken", "krijg", "recht"] as const)[i % 3], factio: [-1, 0, 1][i % 3], lean: {} });
   if (process.env.NOLEER) { w.leerweg = 9; w.chapter = 7; w.player.loc = "latium"; w.selected = "latium"; }
-  let proEnc = 0, proAct = 0, proLoss = 0;
+  let proEnc = 0, proAct = 0, proLoss = 0, clicks = 0, arrived = false;
   let guard = 0;
   while (w.phase !== "end" && guard++ < 400) {
-    if (w.reward) { w = wreduce(w, rewardChoice(w)); continue; }
+    if (w.chapter === 7 && !arrived && !process.env.NOLEER) {
+      arrived = true;
+      const d = deckOf(w);
+      stats.aD = (stats.aD ?? 0) + d.length / N;
+      stats.aPlan = (stats.aPlan ?? 0) + Math.max(...PLAN_IDS.map((pl) => planCount(d, pl))) / N;
+      stats.aPlan4 = (stats.aPlan4 ?? 0) + (Math.max(...PLAN_IDS.map((pl) => planCount(d, pl))) >= 4 ? 1 : 0) / N;
+      stats.aRelics = (stats.aRelics ?? 0) + relicsOf(w).length / N;
+      stats.aUp = (stats.aUp ?? 0) + w.deck.filter((id) => id.endsWith("+")).length / N;
+      stats.aKlik = (stats.aKlik ?? 0) + (clicks + proAct * 3) / N;
+      stats.aMin = (stats.aMin ?? 0) + ((clicks + proAct * 3) * 7 + proEnc * 45) / 60 / N;
+    }
+    if (w.reward) { if (w.chapter != null && w.chapter < 7) clicks += 4; w = wreduce(w, rewardChoice(w)); continue; }
     if (w.lastResult) w = wreduce(w, { t: "DISMISS" });
     if (w.phase === "event") { const ch = w.event!.choices.filter((c) => !c.disabled); w = wreduce(w, { t: "EVENT", choice: ch[Math.floor(r() * ch.length)].id }); continue; }
     if (w.phase === "province") { w = wreduce(w, { t: "CHOOSE_PROVINCE", prov: ["transalpina", "illyricum", "macedonia", "sicilia"][Math.floor(r() * 4)] }); continue; }
@@ -79,7 +90,7 @@ for (let i = 0; i < N; i++) {
       const b = buildEncounter(w, e);
       const pro = w.chapter != null && w.chapter < 7;
       const z = playZitting(newGame(i * 31 + guard, b.setup), r);
-      if (pro) { proEnc++; if (!z.result!.won) proLoss++; } else { enc++; if (z.result!.won) wins++; }
+      if (pro) { proEnc++; clicks += z.played * 2 + z.rounds * 2 + 6; const k = `st${w.chapter}:${(tries(w, e.kind === "trial" && e.claim ? e.claim : "") + 1)}:`; stats[k + (z.result!.won ? "w" : "l")] = (stats[k + (z.result!.won ? "w" : "l")] ?? 0) + 1; if (!z.result!.won) proLoss++; } else { enc++; if (z.result!.won) wins++; }
       stats[e.kind + ":" + (z.result!.won ? "w" : "l")] = (stats[e.kind + ":" + (z.result!.won ? "w" : "l")] ?? 0) + 1;
       const res = { won: z.result!.won, scandal: z.scandal, margin: z.result!.you - z.result!.cato };
       w = wreduce(w, e.kind === "battle" ? { t: "BATTLE", r: res } : { t: "RESOLVE", r: res });
