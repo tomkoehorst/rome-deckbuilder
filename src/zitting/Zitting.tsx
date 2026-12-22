@@ -37,8 +37,12 @@ function Clock({ s }: { s: State }) {
 
 /** In de laatste beurt van een echte zitting zie je de stand niet meer in getallen, alleen een peiling in woorden. */
 function pollWords(s: State): string {
-  const f = forecast(s), total = f.you + f.cato || 1, m = (f.you - f.cato) / total;
-  return m > 0.15 ? "Je staat ruim voor" : m > 0.04 ? "Je staat licht voor" : m >= -0.04 ? "Dit wordt nipt" : m >= -0.15 ? "Je staat licht achter" : "Je staat ver achter";
+  const f = forecast(s), total = f.you + f.cato || 1, m = (f.you - f.cato) / total, now = tally(s.groups);
+  const words = m > 0.15 ? "Je staat ruim voor" : m > 0.04 ? "Je staat licht voor" : m >= -0.04 ? "Dit wordt nipt" : m >= -0.15 ? "Je staat licht achter" : "Je staat ver achter";
+  // Leg uit als de aangekondigde plannen van de tegenstander de stand omkeren
+  const nowLead = now.you > now.cato;
+  const uitleg = nowLead && !f.won ? ` Zonder tegenzet sta je voor, maar de plannen van ${s.sc.foe} kunnen dat omkeren.` : !nowLead && f.won ? ` Nu sta je nog achter, maar na zijn eigen plannen kom je voor.` : "";
+  return words + "." + uitleg;
 }
 function TallyBar({ s, secret }: { s: State; secret?: boolean }) {
   const t = tally(s.groups);
@@ -46,7 +50,7 @@ function TallyBar({ s, secret }: { s: State; secret?: boolean }) {
   if (secret) return (
     <div>
       <div className="text-sm font-bold">De laatste beurt: daarna wordt er gestemd.</div>
-      <p className="mt-1 rounded-xl bg-butter px-2 py-1 text-sm font-bold" title="Een schatting van de zaal: de exacte stand zie je pas bij de stemming.">Peiling in de zaal: {pollWords(s)}.</p>
+      <p className="mt-1 rounded-xl bg-butter px-2 py-1 text-sm font-bold" title="Een schatting van de zaal: de exacte stand zie je pas bij de stemming.">Peiling in de zaal: {pollWords(s)}</p>
       <p className="mt-1 text-xs text-mute">De groepen hierboven laten per groep zien hoe ze neigen. De totale stand blijft verborgen tot de stemming.</p>
     </div>
   );
@@ -100,7 +104,7 @@ function threatOn(s: State, id: GroupId): number {
   return n;
 }
 
-function GroupCard({ s, g, sel, onPick, fx }: { s: State; g: Group; sel: Card | null; selMode: "zaal" | "gang" | null; onPick?: () => void; fx?: GroupFx }) {
+function GroupCard({ s, g, sel, onPick, fx, hide }: { s: State; g: Group; sel: Card | null; selMode: "zaal" | "gang" | null; onPick?: () => void; fx?: GroupFx; hide?: boolean }) {
   const threat = s.phase === "play" ? threatOn(s, g.id) : 0;
   const match = sel && sel.appeal && g.interest === sel.appeal;
   const side = g.lean > 0 ? "Voor" : g.lean < 0 ? "Tegen" : "Onbeslist";
@@ -112,8 +116,8 @@ function GroupCard({ s, g, sel, onPick, fx }: { s: State; g: Group; sel: Card | 
           <p className="text-xs text-mute">{g.who}</p>
         </div>
         <div className="shrink-0 text-right">
-          <div className="text-lg font-extrabold leading-none">{sharePct(g)}%</div>
-          <div className="text-[11px] text-mute">van {g.votes} voor jou</div>
+          {hide ? <><div className="text-lg font-extrabold leading-none">{g.lean > 0 ? "Voor" : g.lean < 0 ? "Tegen" : "Twijfel"}</div><div className="text-[11px] text-mute">{g.votes} stemmen</div></>
+            : <><div className="text-lg font-extrabold leading-none">{sharePct(g)}%</div><div className="text-[11px] text-mute">van {g.votes} voor jou</div></>}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -122,7 +126,7 @@ function GroupCard({ s, g, sel, onPick, fx }: { s: State; g: Group; sel: Card | 
         {g.pledge > 0 && <Tag tone="bg-powder">Toezegging {g.pledge}</Tag>}
         {threat > 0 && <span className="text-xs font-bold text-down">{cap(s.sc.foe)}: −{threat}</span>}
       </div>
-      <div className="mt-2"><LeanMeter g={g} /></div>
+      {!hide && <div className="mt-2"><LeanMeter g={g} /></div>}
       {onPick && match && <p className="mt-1 text-xs font-bold text-up">Raakt hun belang: dubbel effect</p>}
     </>
   );
@@ -458,6 +462,8 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
 
   const selCard = useMemo(() => (sel ? CARDS[s.hand.find((c) => c.uid === sel.uid)?.id ?? ""] ?? null : null), [sel, s.hand]);
   const need = selCard && sel ? needsTarget(selCard, sel.mode) : null;
+  // In de laatste beurt van een echte zitting en tijdens de stemming blijft alleen de richting per groep zichtbaar
+  const hideStand = !hints && !demo && s.rounds > 1 && ((s.phase === "play" && s.round === s.rounds) || (s.phase === "end" && !revealed));
   const tip = hints ? coachTip(s, sel, selCard, need, seen) : null;
   useEffect(() => { if (tip) seen.add(tip.id); }, [tip, seen]);
 
@@ -512,7 +518,7 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
             {prompt && <p className="mb-2 rounded-xl bg-butter px-3 py-2 text-sm font-bold" role="status">{prompt}</p>}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {s.groups.map((g) => (
-                <GroupCard key={g.id} s={s} g={g} fx={fx.groups[g.id]} sel={sel?.mode === "zaal" ? selCard : null} selMode={sel?.mode ?? null}
+                <GroupCard key={g.id} hide={hideStand} s={s} g={g} fx={fx.groups[g.id]} sel={sel?.mode === "zaal" ? selCard : null} selMode={sel?.mode ?? null}
                   onPick={need === "group" ? () => pickGroup(g.id) : undefined} />
               ))}
             </div>
