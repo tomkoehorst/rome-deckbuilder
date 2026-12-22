@@ -462,7 +462,8 @@ export async function createCuria(host: HTMLElement, overlay: HTMLElement, opts:
       b.lean = g.lean;
       const col = leanColor(g.lean);
       b.cushions.forEach((c) => (c.material as THREE.MeshStandardNodeMaterial).color.copy(col));
-      const pips = Array.from({ length: 9 }, (_, i) => {
+      const hidePips = s.rounds > 1 && ((s.phase === "play" && s.round === s.rounds) || s.phase === "end") && !s.zaalOnly;
+      const pips = hidePips ? "" : Array.from({ length: 9 }, (_, i) => {
         const v = i - 4; const on = (g.lean < 0 && v < 0 && v >= Math.max(g.lean, -4)) || (g.lean > 0 && v > 0 && v <= Math.min(g.lean, 4));
         return `<i class="${v === 0 ? "mid" : on ? (v > 0 ? "yes" : "no") : ""}"></i>`;
       }).join("");
