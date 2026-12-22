@@ -1,5 +1,5 @@
 import { RELICS } from "./relics";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Curia3D from "./Curia3D";
 import { FoeTurn, type Beat } from "./FoeTurn";
 import { useMuziek } from "../audio/MuziekKnop";
@@ -410,6 +410,15 @@ export function Session({ s, dispatch, hints, end, title, demo }: {
     let st = s;
     for (let i = 0; i < 60 && st.phase === "play"; i++) { const m = coachMove(st); const act: Action = m ? m.action : { type: "END_TURN" }; dispatch(act); st = reduce(st, act); }
   };
+  // Testen: ?autoplay=final speelt tot de laatste beurt (peiling in woorden), ?autoplay=end speelt alles uit (de stemming)
+  const autoDone = useRef(false);
+  useEffect(() => {
+    const m = typeof location !== "undefined" ? /[?&]autoplay=(final|end)/.exec(location.search) : null;
+    if (!m || autoDone.current || s.phase !== "play") return;
+    autoDone.current = true;
+    let st = s;
+    for (let i = 0; i < 80 && st.phase === "play" && !(m[1] === "final" && st.round === st.rounds); i++) { const mv = coachMove(st); const act: Action = mv ? mv.action : { type: "END_TURN" }; dispatch(act); st = reduce(st, act); }
+  }, [s.phase]);
   const coachStep = () => {
     const m = coachMove(s);
     if (m) { setWhy(m.why); dispatch(m.action); } else { setWhy(coachEndWhy(s)); dispatch({ type: "END_TURN" }); }
